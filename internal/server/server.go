@@ -770,6 +770,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.rotationLoop(ctx)
 	go s.rotationReminderLoop(ctx)
 	go s.backupLoop(ctx)
+	go s.auditCheckpointLoop(ctx)
 	go s.updateLoop(ctx)
 
 	servers := []*http.Server{s.http}
@@ -955,3 +956,20 @@ func (s *Server) Close() error { return s.http.Close() }
 
 // Addr returns the listener address.
 func (s *Server) Addr() string { return s.http.Addr }
+
+func (s *Server) auditCheckpointLoop(ctx context.Context) {
+	interval := s.cfg.Audit.CheckpointInterval.Duration()
+	if interval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		s.svc.CheckpointAuditChains(ctx, s.auditCheckpointRetention())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

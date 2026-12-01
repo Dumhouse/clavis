@@ -4,6 +4,8 @@
 
 ### Added
 
+- Clavis signs audit checkpoints automatically and can export them to separate storage. Verification rejects untrusted signing keys.
+
 - Fly.io app secrets can be synced with `clavis syncs create --provider
   flyio --flyio-app <app>` through the Machines API, with drift checks on
   secret names and reusable platform tokens. Running Machines keep the values

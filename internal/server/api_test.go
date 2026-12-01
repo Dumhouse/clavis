@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	stdcrypto "crypto"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -30,11 +31,13 @@ import (
 
 	"golang.org/x/crypto/nacl/box"
 
+	"github.com/dumhouse/clavis/internal/audit"
 	"github.com/dumhouse/clavis/internal/authn"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/crypto"
 	"github.com/dumhouse/clavis/internal/email"
 	"github.com/dumhouse/clavis/internal/server"
+	"github.com/dumhouse/clavis/internal/service"
 	"github.com/dumhouse/clavis/internal/store"
 	"github.com/dumhouse/clavis/internal/store/storetest"
 )
@@ -4372,6 +4375,32 @@ func TestSignedAuditCheckpoints(t *testing.T) {
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"seq":`) {
 		t.Fatalf("list = %d %s", list.Code, list.Body)
 	}
+	org, err := f.st.GetOrgBySlug(context.Background(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkpoints, err := f.st.ListAuditCheckpoints(context.Background(), org.ID)
+	if err != nil || len(checkpoints) != 1 {
+		t.Fatalf("checkpoints = %v, %v", checkpoints, err)
+	}
+	checkpointCopy := checkpoints[0]
+	_, attackerKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.SignCheckpoint(attackerKey, &checkpointCopy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE audit_checkpoints SET public_key = ?, signature = ? WHERE id = ?`, checkpointCopy.PublicKey, checkpointCopy.Signature, checkpointCopy.ID); err != nil {
+		t.Fatal(err)
+	}
+	forged := c.request(http.MethodGet, "/api/v1/orgs/acme/audit-events/verify", nil)
+	if forged.Code != http.StatusOK || !strings.Contains(forged.Body.String(), `"chain_valid":false`) {
+		t.Fatalf("forged checkpoint verify = %d %s", forged.Code, forged.Body)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE audit_checkpoints SET public_key = ?, signature = ? WHERE id = ?`, checkpoints[0].PublicKey, checkpoints[0].Signature, checkpointCopy.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := f.st.DB().Exec(`UPDATE audit_events SET action = 'tampered' WHERE seq = 1`); err != nil {
 		t.Fatal(err)
@@ -5020,5 +5049,42 @@ func TestLeaveOrganization(t *testing.T) {
 		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")})
 	if last.Code != http.StatusConflict {
 		t.Fatalf("last owner leave = %d %s", last.Code, last.Body)
+	}
+}
+
+func TestScheduledAuditCheckpoints(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+	_, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.Service{Store: f.st, SigningKey: key, Logger: slog.Default(), Now: time.Now}
+	ctx := context.Background()
+	org, err := f.st.GetOrgBySlug(ctx, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := map[string]bool{}
+	retain := func(cp *audit.Checkpoint) error {
+		if err := audit.VerifyCheckpoint(cp); err != nil {
+			t.Fatal(err)
+		}
+		retained[cp.ID] = true
+		return nil
+	}
+	svc.CheckpointAuditChains(ctx, retain)
+	svc.CheckpointAuditChains(ctx, retain)
+	checkpoints, err := f.st.ListAuditCheckpoints(ctx, org.ID)
+	if err != nil || len(checkpoints) != 1 || !retained[checkpoints[0].ID] {
+		t.Fatalf("checkpoint count = %d, retained = %d, err = %v", len(checkpoints), len(retained), err)
+	}
+	path := "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets"
+	if rec := owner.request(http.MethodPost, path, map[string]string{"key": "CHECKPOINT", "value": "fixture"}); rec.Code != http.StatusCreated {
+		t.Fatalf("create secret = %d body=%s", rec.Code, rec.Body)
+	}
+	svc.CheckpointAuditChains(ctx, retain)
+	if len(retained) != 2 {
+		t.Fatalf("expected a new retained checkpoint, got %d", len(retained))
 	}
 }

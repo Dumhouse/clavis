@@ -2756,9 +2756,11 @@ export interface components {
             created_at: string;
             event_hash: string;
             id: string;
+            org_id: string;
             public_key: string;
             /** Format: int64 */
             seq: number;
+            signature: string;
         };
         CheckpointsOutputBody: {
             checkpoints: components["schemas"]["CheckpointBody"][] | null;

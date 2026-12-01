@@ -433,7 +433,7 @@
       "group": "server",
       "usage": "clavis admin audit verify",
       "summary": "Verify the audit hash chain and signed checkpoints",
-      "description": "Recompute the audit hash chain and check signed checkpoints. Any edited or deleted event breaks the chain.",
+      "description": "Recompute the audit hash chain and check signed checkpoints against the instance key. Detecting removal of the chain tail or checkpoints requires an independently retained checkpoint.",
       "examples": [
         {
           "run": "clavis admin audit verify"
