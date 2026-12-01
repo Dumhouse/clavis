@@ -17,7 +17,9 @@ function saveFile(name: string, blob: Blob) {
   link.href = url
   link.download = name
   link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
+  window.setTimeout(() => {
+    URL.revokeObjectURL(url)
+  }, 1_000)
 }
 
 function toBase64(bytes: Uint8Array) {
@@ -35,7 +37,7 @@ export function BackupsPage() {
   const { project } = useParams({ strict: false }) as { project?: string }
   return (
     <BackupPanel
-      key={project ? `${org?.slug}/${project}` : 'all'}
+      key={project ? `${org?.slug ?? ''}/${project}` : 'all'}
       orgSlug={org?.slug}
       project={project}
     />
@@ -146,7 +148,9 @@ function BackupPanel({
             autoComplete="off"
             spellCheck={false}
             value={backupKey}
-            onChange={(event) => setBackupKey(event.target.value)}
+            onChange={(event) => {
+              setBackupKey(event.target.value)
+            }}
           />
         </label>
         <div className="flex flex-wrap gap-2">
@@ -165,12 +169,12 @@ function BackupPanel({
           <Button
             variant="secondary"
             disabled={busy || !ready}
-            onClick={() =>
+            onClick={() => {
               saveFile(
                 'clavis-recovery.key',
                 new Blob([backupKey.trim() + '\n'], { type: 'application/octet-stream' }),
               )
-            }
+            }}
           >
             Save key
           </Button>

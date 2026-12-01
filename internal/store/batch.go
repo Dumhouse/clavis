@@ -60,10 +60,10 @@ func (s *Store) ApplyItemBatch(ctx context.Context, creates, updates, deletes []
 		item := write.Item
 		res, err := tx.ExecContext(ctx, `UPDATE items
 			SET kind = ?, value_ciphertext = ?, comment_ciphertext = ?, tags = ?, version = ?, updated_at = ?,
-			    expires_at = CASE WHEN ? THEN ? ELSE expires_at END
+			    expires_at = CASE WHEN ? = 1 THEN ? ELSE expires_at END
 			WHERE id = ? AND version = ? AND deleted_at IS NULL`,
 			item.Kind, item.ValueCiphertext, item.CommentCiphertext, item.Tags, item.Version,
-			formatTime(now), write.UpdateExpiry, nullableTime(item.ExpiresAt), item.ID, write.PreviousVersion)
+			formatTime(now), boolInt(write.UpdateExpiry), nullableTime(item.ExpiresAt), item.ID, write.PreviousVersion)
 		if err != nil {
 			return fmt.Errorf("store: batch update item: %w", err)
 		}
