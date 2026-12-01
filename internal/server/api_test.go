@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ import (
 	"golang.org/x/crypto/nacl/box"
 
 	"github.com/dumhouse/clavis/internal/authn"
+	"github.com/dumhouse/clavis/internal/cli"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/crypto"
 	"github.com/dumhouse/clavis/internal/email"
@@ -3767,6 +3769,34 @@ func TestDelegatedAgentSessions(t *testing.T) {
 		t.Fatalf("session after PAT revoke = %d body=%s", rec.Code, rec.Body)
 	}
 
+	other := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "revoked-agent", "type": "agent", "project": "web-app", "environment": "dev",
+	})
+	if other.Code != http.StatusCreated {
+		t.Fatalf("create second agent = %d body=%s", other.Code, other.Body)
+	}
+	otherAgent := decode[struct {
+		Identity struct {
+			ID string `json:"id"`
+		} `json:"identity"`
+	}](t, other)
+	otherPath := "/api/v1/orgs/acme/identities/revoked-agent/sessions"
+	otherSession := owner.request(http.MethodPost, otherPath, nil)
+	if otherSession.Code != http.StatusCreated {
+		t.Fatalf("start second session = %d body=%s", otherSession.Code, otherSession.Body)
+	}
+	otherToken := decode[sessionBody](t, otherSession).Token
+	if rec := owner.requestHeaders(http.MethodDelete, "/api/v1/orgs/acme/identities/"+otherAgent.Identity.ID, nil,
+		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke agent = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(otherToken, http.MethodGet, agentSecrets+url.QueryEscape("npm test")); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session after identity revoke = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodPost, otherPath, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("renew revoked identity = %d body=%s", rec.Code, rec.Body)
+	}
+
 	// Logging out ends sessions started from that login.
 	if rec := owner.request(http.MethodPost, "/api/v1/auth/logout", nil); rec.Code >= 300 {
 		t.Fatalf("logout = %d body=%s", rec.Code, rec.Body)
@@ -5020,5 +5050,103 @@ func TestLeaveOrganization(t *testing.T) {
 		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")})
 	if last.Code != http.StatusConflict {
 		t.Fatalf("last owner leave = %d %s", last.Code, last.Body)
+	}
+}
+
+func TestMCPSubprocess(t *testing.T) {
+	if os.Getenv("CLAVIS_TEST_MCP_CHILD") != "1" {
+		return
+	}
+	cmd := cli.NewRootCommand()
+	cmd.SetArgs([]string{"mcp", "--org", "acme", "--project", "web-app", "--env", "dev", "--agent", "mcp-agent"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMCPPersistentProcessRejectsRevokedIdentity(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+	created := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]string{
+		"name": "mcp-agent", "type": "agent", "project": "web-app", "environment": "dev",
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", created.Code, created.Body)
+	}
+	agent := decode[struct {
+		Identity struct {
+			ID string `json:"id"`
+		} `json:"identity"`
+	}](t, created)
+	pat := owner.request(http.MethodPost, "/api/v1/orgs/acme/tokens", map[string]any{
+		"permissions": []string{"secrets:read-names", "secrets:use"}, "expires_in_days": 1,
+	})
+	if pat.Code != http.StatusCreated {
+		t.Fatalf("create PAT: %d %s", pat.Code, pat.Body)
+	}
+	token := decode[struct {
+		Token string `json:"token"`
+	}](t, pat).Token
+	httpServer := httptest.NewServer(f.srv.Handler())
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := owner.request(http.MethodPut, "/api/v1/orgs/acme/identities/"+agent.Identity.ID+"/commands",
+		map[string]any{"commands": []string{exe + " -test.run=^$"}}); rec.Code != http.StatusOK {
+		t.Fatalf("allow test command: %d %s", rec.Code, rec.Body)
+	}
+	child := exec.CommandContext(ctx, exe, "-test.run=^TestMCPSubprocess$") //nolint:gosec // Runs the current test binary.
+	child.Dir = t.TempDir()
+	child.Env = append(os.Environ(), "CLAVIS_TEST_MCP_CHILD=1", "CLAVIS_SERVER="+httpServer.URL, "CLAVIS_TOKEN="+token)
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.Stderr = os.Stderr
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = input.Close(); _ = child.Wait() }()
+	decoder := json.NewDecoder(output)
+	call := func(id int, tool string) bool {
+		t.Helper()
+		request := map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{"name": tool, "arguments": map[string]any{
+				"command": exe, "args": []string{"-test.run=^$"},
+			}},
+		}
+		if err := json.NewEncoder(input).Encode(request); err != nil {
+			t.Fatal(err)
+		}
+
+		var response struct {
+			ID     int             `json:"id"`
+			Error  json.RawMessage `json:"error"`
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if err := decoder.Decode(&response); err != nil || response.ID != id || len(response.Error) != 0 {
+			t.Fatalf("MCP response: %+v, %v", response, err)
+		}
+		return response.Result.IsError
+	}
+	if call(1, "run_with_secrets") || call(2, "list_secrets") || call(3, "check_env") {
+		t.Fatal("live session rejected before revocation")
+	}
+	if rec := owner.requestHeaders(http.MethodDelete, "/api/v1/orgs/acme/identities/"+agent.Identity.ID, nil,
+		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke identity: %d %s", rec.Code, rec.Body)
+	}
+	if !call(4, "run_with_secrets") || !call(5, "list_secrets") || !call(6, "check_env") {
+		t.Fatal("live MCP process accepted revoked session")
 	}
 }

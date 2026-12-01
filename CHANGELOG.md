@@ -4,6 +4,8 @@
 
 ### Added
 
+- MCP supports opt-in Linux isolation for secret-bearing commands and scoped schema access for agent sessions.
+
 - Fly.io app secrets can be synced with `clavis syncs create --provider
   flyio --flyio-app <app>` through the Machines API, with drift checks on
   secret names and reusable platform tokens. Running Machines keep the values
