@@ -53,6 +53,7 @@ type NavItem = { to: string; label: string; icon: LucideIcon }
 // settings. Access requests sit with access, not with the secrets.
 const secretsNav: NavItem[] = [
   { to: '/', label: 'Projects', icon: FolderKanban },
+  { to: '/backups', label: 'Backups', icon: Archive },
   { to: '/sets', label: 'Shared sets', icon: Layers },
   { to: '/integrations', label: 'Integrations', icon: Cable },
   { to: '/health', label: 'Health', icon: HeartPulse },
@@ -81,6 +82,7 @@ type ProjectNavItem = {
     | '/projects/$project/dynamic'
     | '/projects/$project/rotation'
     | '/projects/$project/snapshots'
+    | '/projects/$project/backups'
     | '/projects/$project/access'
   label: string
   icon: LucideIcon
@@ -134,6 +136,12 @@ const projectToolsNav: ProjectNavItem[] = [
     label: 'Dynamic secrets',
     icon: DatabaseZap,
     hint: 'Temporary database logins that delete themselves',
+  },
+  {
+    to: '/projects/$project/backups',
+    label: 'Backups',
+    icon: Archive,
+    hint: 'Download or restore encrypted project secrets',
   },
   {
     to: '/projects/$project/snapshots',
