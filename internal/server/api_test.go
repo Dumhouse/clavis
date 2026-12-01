@@ -2674,6 +2674,30 @@ func TestCustomRoleMachineIdentity(t *testing.T) {
 	if rec := bearer("/api/v1/orgs/acme/projects/web-app/environments/prod/secrets:resolve", bot.Token); rec.Code != http.StatusForbidden {
 		t.Fatalf("custom role prod resolve = %d", rec.Code)
 	}
+	if rec := owner.request(http.MethodPost, "/api/v1/orgs/acme/projects", map[string]string{"name": "Payments", "slug": "payments"}); rec.Code != http.StatusCreated {
+		t.Fatalf("create second project = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer("/api/v1/orgs/acme/projects/payments/environments/dev/secrets:resolve", bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-project resolve = %d body=%s", rec.Code, rec.Body)
+	}
+	useRole := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "UseOnly", "permissions": []string{"secrets:read-names", "secrets:use"},
+	})
+	if useRole.Code != http.StatusCreated {
+		t.Fatalf("create use-only role = %d body=%s", useRole.Code, useRole.Body)
+	}
+	useIdentity := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "use-only", "type": "machine", "role": "UseOnly", "project": "web-app", "environment": "dev",
+	})
+	if useIdentity.Code != http.StatusCreated {
+		t.Fatalf("create use-only identity = %d body=%s", useIdentity.Code, useIdentity.Body)
+	}
+	useBot := decode[struct {
+		Token string `json:"token"`
+	}](t, useIdentity)
+	if rec := bearer(resolvePath+"?channel=export", useBot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("use-only resolve = %d body=%s", rec.Code, rec.Body)
+	}
 
 	// Role edits apply immediately: drop read-values and resolve is denied.
 	update := owner.request(http.MethodPatch, "/api/v1/orgs/acme/roles/"+role.ID, map[string]any{
@@ -2684,6 +2708,50 @@ func TestCustomRoleMachineIdentity(t *testing.T) {
 	}
 	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
 		t.Fatalf("resolve after downgrade = %d body=%s", rec.Code, rec.Body)
+	}
+	update = owner.request(http.MethodPatch, "/api/v1/orgs/acme/roles/"+role.ID, map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values"},
+	})
+	if update.Code != http.StatusOK {
+		t.Fatalf("restore role = %d body=%s", update.Code, update.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("resolve after upgrade = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodDelete, "/api/v1/orgs/acme/roles/"+role.ID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete role = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after role deletion = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values"},
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("recreate role = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after role recreation = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// A pre-upgrade token carries a name but no verifiable role ID.
+	record, _, err := f.st.GetAccessTokenByHash(context.Background(), authn.HashToken(bot.Token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal([]byte(record.Scopes), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "role_id")
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE access_tokens SET scopes = ? WHERE id = ?`, string(raw), record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("legacy role granted access = %d body=%s", rec.Code, rec.Body)
 	}
 
 	// A builtin role on the same flow keeps working (no double resolution).

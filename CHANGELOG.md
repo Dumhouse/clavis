@@ -127,6 +127,8 @@
 
 ### Fixed
 
+- Machine tokens resolve custom roles by ID and fail closed for legacy name-only roles. Recreate legacy custom-role identities to reassign them.
+
 - Tables in a terminal were misaligned: column widths counted the color codes
   of the bold header. Widths are now measured without them.
 - The masked-output hint quotes the command so it can be pasted back as is.
