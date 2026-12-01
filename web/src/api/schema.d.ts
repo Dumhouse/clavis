@@ -1607,6 +1607,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/projects/{project}/environments/{env}/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read schema metadata in an environment */
+        get: operations["get-environment-schema"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/projects/{project}/environments/{env}/secret-requests": {
         parameters: {
             query?: never;
@@ -3907,6 +3924,7 @@ export interface components {
             type: "string" | "url" | "int" | "bool" | "json" | "enum";
         };
         SchemaOutputBody: {
+            environment_type?: string;
             schema: components["schemas"]["SchemaEntryBody"][] | null;
         };
         ScimTokenBody: {
@@ -8221,6 +8239,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RotationRunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-environment-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                project: string;
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemaOutputBody"];
                 };
             };
             /** @description Error */
