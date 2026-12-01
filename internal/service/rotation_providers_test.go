@@ -37,7 +37,7 @@ func TestAWSRotationProvider(t *testing.T) {
 		default:
 			t.Fatalf("unexpected IAM action: %s", req.Form.Get("Action"))
 		}
-		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}
 	ctx := context.Background()
 	config := `{"region":"us-east-1","user_name":"fixture","access_key":"test","secret_key":"test"}`
@@ -69,12 +69,12 @@ func TestWebhookRotationProvider(t *testing.T) {
 		}
 		actions = append(actions, payload["action"])
 		if payload["action"] == "create" {
-			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"value":"new"}`))}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"value":"new"}`))}, nil
 		}
 		if payload["new_value"] != "new" {
 			t.Fatal("expected replacement credential")
 		}
-		return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
 	})}}
 	ctx := context.Background()
 	config := `{"url":"https://rotation.example.test","secret":"test"}`
@@ -137,7 +137,7 @@ func TestPostgresCredentialRotation(t *testing.T) {
 	if !verify("old-password") {
 		t.Fatal("initial role login failed")
 	}
-	rawConfig, err := json.Marshal(rotationPostgresConfig{Host: cfg.Host, Port: cfg.Port, Database: cfg.Database, Username: cfg.Username, Password: cfg.Password, SSLMode: cfg.SSLMode, Role: role})
+	rawConfig, err := json.Marshal(map[string]any{"host": cfg.Host, "port": cfg.Port, "database": cfg.Database, "username": cfg.Username, "password": cfg.Password, "sslmode": cfg.SSLMode, "role": role})
 	if err != nil {
 		t.Fatal(err)
 	}
