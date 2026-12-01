@@ -71,7 +71,53 @@ type identityOutput struct {
 	Body struct {
 		Identity identityBody `json:"identity"`
 		Token    string       `json:"token"`
+		Usage    *tokenUsage  `json:"usage,omitempty" doc:"Shown once at mint time: where and how this token works. The token itself carries no such metadata, so save it now"`
 	}
+}
+
+// tokenUsage is the "usage card" returned when a token is minted. Tokens are
+// opaque; without this card the holder must discover server, org slug,
+// project and environment by trial and error, and every miss is a confusing
+// 403. This is the only moment the plaintext token exists, so pair it with
+// everything needed to use it.
+type tokenUsage struct {
+	Server      string     `json:"server,omitempty" doc:"Base URL of this Clavis instance"`
+	Org         string     `json:"org" doc:"Org slug to use in API paths"`
+	Project     string     `json:"project,omitempty" doc:"Project slug the token is scoped to (empty means org-wide within its role)"`
+	Environment string     `json:"environment,omitempty" doc:"Environment slug the token is scoped to"`
+	Role        string     `json:"role,omitempty" doc:"Builtin role the token acts under"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	AuthHeader  string     `json:"auth_header" doc:"How to present the token"`
+	Introspect  string     `json:"introspect" doc:"Endpoint to verify the token's scope later"`
+}
+
+func tokenUsageFromResult(server string, org string, result *service.IdentityResult, projectSlug string) *tokenUsage {
+	u := &tokenUsage{
+		Server:      server,
+		Org:         org,
+		Project:     projectSlug,
+		Environment: result.Scope.Environment,
+		Role:        result.Scope.Role,
+		AuthHeader:  "Authorization: Bearer <token>",
+		Introspect:  "GET /api/v1/auth/token-info",
+	}
+	if result.Record.ExpiresAt != nil {
+		exp := *result.Record.ExpiresAt
+		u.ExpiresAt = &exp
+	}
+	return u
+}
+
+// projectSlug resolves a scope project ID into its user-facing slug. Falls
+// back to the raw ID if the project is gone, so the card never lies silently.
+func (s *Server) projectSlug(ctx context.Context, projectID string) string {
+	if projectID == "" {
+		return ""
+	}
+	if p, err := s.store.GetProjectByID(ctx, projectID); err == nil {
+		return p.Slug
+	}
+	return projectID
 }
 
 type identityPath struct {
@@ -184,6 +230,7 @@ func (s *Server) registerIdentityRoutes() error {
 		out := &identityOutput{}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
+		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))
 		return out, nil
 	})
 
@@ -205,6 +252,7 @@ func (s *Server) registerIdentityRoutes() error {
 		out := &identityOutput{}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
+		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))
 		return out, nil
 	})
 

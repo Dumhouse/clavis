@@ -6,12 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/dumhouse/clavis/internal/authn"
+	"github.com/dumhouse/clavis/internal/authz"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/email"
 	"github.com/dumhouse/clavis/internal/service"
@@ -78,6 +80,107 @@ type sessionOutput struct {
 
 type meOutput struct {
 	Body sessionBody
+}
+
+// tokenInfoBody is the introspection answer for bearer API tokens. It tells
+// the holder exactly what the token can reach, so a 403 stops being a
+// guessing game about org slugs and scopes.
+type tokenInfoBody struct {
+	SubjectKind string         `json:"subject_kind" enum:"user,machine,agent,group" doc:"What kind of subject the token acts as"`
+	SubjectID   string         `json:"subject_id" doc:"ID of the identity or user behind the token"`
+	Name        string         `json:"name" doc:"Human-readable name of the identity or user"`
+	Org         string         `json:"org,omitempty" doc:"Org slug this token belongs to (empty for org-independent personal tokens)"`
+	Bindings    []tokenBinding `json:"bindings" doc:"Concrete scopes the token is bound to; empty means every org-scoped request is denied"`
+	Permissions []string       `json:"permissions" doc:"Union of effective permissions across bindings"`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty" doc:"Earliest binding expiry, if any"`
+	Hint        string         `json:"hint,omitempty" doc:"Short usage guidance for the token holder"`
+}
+
+type tokenBinding struct {
+	Role        string     `json:"role,omitempty"`
+	Org         string     `json:"org,omitempty"`
+	Project     string     `json:"project,omitempty"`
+	Environment string     `json:"environment,omitempty"`
+	Path        string     `json:"path,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+}
+
+type tokenInfoOutput struct {
+	Body tokenInfoBody
+}
+
+// tokenInfoBody builds the introspection answer for the caller's token.
+// Actor bindings carry internal IDs (org/project UUIDs) while users think in
+// slugs, so every scope field is resolved back to its user-facing slug here.
+// Effective permissions are the union of the binding's explicit grants and
+// its builtin role permissions (custom role memberships are not reported:
+// without them the caller's own token cannot read the role definition).
+func (s *Server) tokenInfoBody(ctx context.Context, actor authz.Actor) tokenInfoBody {
+	orgSlug := func(id string) string {
+		if id == "" {
+			return ""
+		}
+		if o, err := s.store.GetOrgByID(ctx, id); err == nil {
+			return o.Slug
+		}
+		return id
+	}
+	body := tokenInfoBody{
+		SubjectKind: string(actor.Kind),
+		SubjectID:   actor.ID,
+		Name:        actor.Name,
+		Bindings:    make([]tokenBinding, 0, len(actor.Bindings)),
+	}
+	perms := map[authz.Permission]struct{}{}
+	var earliest time.Time
+	for _, b := range actor.Bindings {
+		tb := tokenBinding{
+			Role:        b.Role,
+			Org:         orgSlug(b.Scope.OrgID),
+			Project:     s.projectSlug(ctx, b.Scope.ProjectID),
+			Environment: b.Scope.Environment,
+			Path:        b.Scope.Path,
+		}
+		if tb.Org != "" && body.Org == "" {
+			body.Org = tb.Org
+		}
+		if !b.ExpiresAt.IsZero() {
+			exp := b.ExpiresAt
+			tb.ExpiresAt = &exp
+			if earliest.IsZero() || exp.Before(earliest) {
+				earliest = exp
+			}
+		}
+		if b.Role != "" {
+			if rolePerms, ok := authz.BuiltinRolePermissions(b.Role); ok {
+				for _, p := range rolePerms {
+					perms[p] = struct{}{}
+				}
+			}
+		}
+		for _, p := range b.Permissions {
+			perms[p] = struct{}{}
+		}
+		body.Bindings = append(body.Bindings, tb)
+	}
+	body.Permissions = make([]string, 0, len(perms))
+	for p := range perms {
+		body.Permissions = append(body.Permissions, string(p))
+	}
+	sort.Strings(body.Permissions)
+	if !earliest.IsZero() {
+		exp := earliest
+		body.ExpiresAt = &exp
+	}
+	body.Hint = "Use this scope with URLs like /api/v1/orgs/" + orgSlugHint(body.Org) + "/projects/<project>/environments/<env>/...; anything outside it returns 403."
+	return body
+}
+
+func orgSlugHint(org string) string {
+	if org != "" {
+		return org
+	}
+	return "<org>"
 }
 
 type emptyOutput struct{}
@@ -453,6 +556,14 @@ func (s *Server) registerAuthRoutes() error {
 	}, func(ctx context.Context, _ *struct{}) (*meOutput, error) {
 		principal, ok := principalFrom(ctx)
 		if !ok {
+			if _, isToken := actorFrom(ctx); isToken {
+				// Bearer identity tokens cannot use session endpoints. Point
+				// the caller at the introspection endpoint instead of a bare
+				// 401 that looks like a broken token.
+				p := problem.Unauthorized("This endpoint requires a user session; the request authenticated with an API token. Use GET /api/v1/auth/token-info to introspect the token.")
+				p.Code = "bearer_token_no_session"
+				return nil, withRequestID(ctx, p)
+			}
 			return nil, withRequestID(ctx, problem.Unauthorized("Sign in to continue."))
 		}
 		body, err := s.sessionBody(ctx, &authn.SessionResult{
@@ -464,6 +575,26 @@ func (s *Server) registerAuthRoutes() error {
 			return nil, s.apiError(ctx, err)
 		}
 		return &meOutput{Body: body}, nil
+	})
+
+	if err := s.registry.DeclareAuthenticated(http.MethodGet, "/api/v1/auth/token-info", "introspects the caller's API token: kind, org, project, environment, role and permissions"); err != nil {
+		return err
+	}
+	huma.Register(s.api, huma.Operation{
+		OperationID: "token-info",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/auth/token-info",
+		Summary:     "Introspect the current API token",
+		Description: "Returns what the bearer token (clv_mt_, clv_at_ or clv_pat_) can and cannot reach: its subject kind, organization, project/environment scope, role, effective permissions and expiry. Answers \"why does this token get 403?\" without guessing org slugs.",
+		Tags:        []string{"auth"},
+	}, func(ctx context.Context, _ *struct{}) (*tokenInfoOutput, error) {
+		actor, ok := actorFrom(ctx)
+		if !ok {
+			p := problem.Unauthorized("No API token in request. Introspection applies to bearer tokens (clv_mt_, clv_at_, clv_pat_); browser sessions should use GET /api/v1/auth/me.")
+			p.Code = "no_token"
+			return nil, withRequestID(ctx, p)
+		}
+		return &tokenInfoOutput{Body: s.tokenInfoBody(ctx, actor)}, nil
 	})
 
 	if err := s.registry.DeclareAuthenticated(http.MethodPost, "/api/v1/auth/logout", "revokes the caller's own session"); err != nil {
