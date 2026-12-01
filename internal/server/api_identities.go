@@ -68,7 +68,8 @@ type createIdentityInput struct {
 }
 
 type identityOutput struct {
-	Body struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         struct {
 		Identity identityBody `json:"identity"`
 		Token    string       `json:"token"`
 		Usage    *tokenUsage  `json:"usage,omitempty" doc:"Shown once at mint time: where and how this token works. The token itself carries no such metadata, so save it now"`
@@ -81,25 +82,27 @@ type identityOutput struct {
 // 403. This is the only moment the plaintext token exists, so pair it with
 // everything needed to use it.
 type tokenUsage struct {
-	Server      string     `json:"server,omitempty" doc:"Base URL of this Clavis instance"`
-	Org         string     `json:"org" doc:"Org slug to use in API paths"`
-	Project     string     `json:"project,omitempty" doc:"Project slug the token is scoped to (empty means org-wide within its role)"`
-	Environment string     `json:"environment,omitempty" doc:"Environment slug the token is scoped to"`
-	Role        string     `json:"role,omitempty" doc:"Builtin role the token acts under"`
-	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
-	AuthHeader  string     `json:"auth_header" doc:"How to present the token"`
-	Introspect  string     `json:"introspect" doc:"Endpoint to verify the token's scope later"`
+	Server           string     `json:"server,omitempty" doc:"Base URL of this Clavis instance"`
+	Org              string     `json:"org" doc:"Org slug to use in API paths"`
+	Project          string     `json:"project,omitempty" doc:"Project slug the token is scoped to (empty means org-wide within its role)"`
+	Environment      string     `json:"environment,omitempty" doc:"Environment slug the token is scoped to"`
+	Role             string     `json:"role,omitempty" doc:"Role the token was assigned"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	AuthHeader       string     `json:"auth_header" doc:"How to present the token"`
+	Introspect       string     `json:"introspect" doc:"Endpoint to verify the token's scope later"`
+	ScopeUnavailable bool       `json:"scope_unavailable,omitempty" doc:"The scoped project could not be resolved"`
 }
 
 func tokenUsageFromResult(server string, org string, result *service.IdentityResult, projectSlug string) *tokenUsage {
 	u := &tokenUsage{
-		Server:      server,
-		Org:         org,
-		Project:     projectSlug,
-		Environment: result.Scope.Environment,
-		Role:        result.Scope.Role,
-		AuthHeader:  "Authorization: Bearer <token>",
-		Introspect:  "GET /api/v1/auth/token-info",
+		Server:           server,
+		Org:              org,
+		Project:          projectSlug,
+		ScopeUnavailable: result.Scope.ProjectID != "" && projectSlug == "",
+		Environment:      result.Scope.Environment,
+		Role:             result.Scope.Role,
+		AuthHeader:       "Authorization: Bearer <token>",
+		Introspect:       "GET /api/v1/auth/token-info",
 	}
 	if result.Record.ExpiresAt != nil {
 		exp := *result.Record.ExpiresAt
@@ -108,8 +111,8 @@ func tokenUsageFromResult(server string, org string, result *service.IdentityRes
 	return u
 }
 
-// projectSlug resolves a scope project ID into its user-facing slug. Falls
-// back to the raw ID if the project is gone, so the card never lies silently.
+// projectSlug resolves a scope project ID into its user-facing slug. An
+// unresolved ID is reported separately in the usage card.
 func (s *Server) projectSlug(ctx context.Context, projectID string) string {
 	if projectID == "" {
 		return ""
@@ -117,7 +120,7 @@ func (s *Server) projectSlug(ctx context.Context, projectID string) string {
 	if p, err := s.store.GetProjectByID(ctx, projectID); err == nil {
 		return p.Slug
 	}
-	return projectID
+	return ""
 }
 
 type identityPath struct {
@@ -227,7 +230,7 @@ func (s *Server) registerIdentityRoutes() error {
 		if err != nil {
 			return nil, s.apiError(ctx, err)
 		}
-		out := &identityOutput{}
+		out := &identityOutput{CacheControl: "no-store"}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
 		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))
@@ -249,7 +252,7 @@ func (s *Server) registerIdentityRoutes() error {
 		if err != nil {
 			return nil, s.apiError(ctx, err)
 		}
-		out := &identityOutput{}
+		out := &identityOutput{CacheControl: "no-store"}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
 		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))

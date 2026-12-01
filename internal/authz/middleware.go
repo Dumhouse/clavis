@@ -74,30 +74,22 @@ func (r *Registry) Middleware(engine *Engine, resolve ActorResolver, scopeFor Sc
 			}
 
 			params := PathParams(route.Pattern, req.URL.Path)
+			deny := func() {
+				p := problem.Forbidden(scopeDenial(params["org"]))
+				p.RequestID = middleware.GetReqID(req.Context())
+				problem.Write(w, p)
+			}
 			scope := Scope{OrgID: params["org"], ProjectID: params["project"], Environment: params["env"]}
 			if scopeFor != nil {
 				resolved, ok := scopeFor(req, route)
 				if !ok {
-					// The most common cause is a wrong or misspelled org in
-					// the URL: a valid token can authenticate while every
-					// request 403s, which is very confusing without a hint.
-					p := problem.Forbidden(fmt.Sprintf(
-						"Organization %q not found or not visible to this token. Check the org slug in the URL (GET /api/v1/auth/token-info shows the org this token belongs to).",
-						params["org"]))
-					p.RequestID = middleware.GetReqID(req.Context())
-					problem.Write(w, p)
+					deny()
 					return
 				}
 				scope = resolved
 			}
-			decision := engine.Authorize(actor, route.Permission, scope, time.Now())
-			if !decision.Allowed {
-				p := problem.Forbidden(fmt.Sprintf(
-					"You do not have permission to perform this action. Reason: %s%s",
-					decision.Reason, describeActorScope(actor)))
-				p.Code = "forbidden"
-				p.RequestID = middleware.GetReqID(req.Context())
-				problem.Write(w, p)
+			if !engine.Authorize(actor, route.Permission, scope, time.Now()).Allowed {
+				deny()
 				return
 			}
 			next.ServeHTTP(w, req)
@@ -105,39 +97,13 @@ func (r *Registry) Middleware(engine *Engine, resolve ActorResolver, scopeFor Sc
 	}
 }
 
-// describeActorScope appends the token's own scope to a denial message so the
-// holder can see why the request failed and which resource their token CAN
-// address. Scope values are already slugs, not internal IDs. Machine and agent
-// tokens have exactly one or few bindings; user sessions may have many, so the
-// hint is limited to token kinds to keep messages short.
-func describeActorScope(actor Actor) string {
-	if actor.Kind != SubjectMachine && actor.Kind != SubjectAgent {
-		return ""
+// Use the same response for missing resources and denied permissions. A caller
+// can inspect its own bindings without learning whether another scope exists.
+func scopeDenial(org string) string {
+	if org == "" {
+		return "You do not have permission to perform this action."
 	}
-	if len(actor.Bindings) == 0 {
-		return " Token has no permission bindings (its role may have been deleted); every org-scoped request will be denied."
-	}
-	parts := make([]string, 0, len(actor.Bindings))
-	for _, b := range actor.Bindings {
-		s := fmt.Sprintf("org=%s", b.Scope.OrgID)
-		if b.Scope.ProjectID != "" {
-			s += " project=" + b.Scope.ProjectID
-		}
-		if b.Scope.Environment != "" {
-			s += " environment=" + b.Scope.Environment
-		}
-		if b.Scope.Path != "" && b.Scope.Path != "/" {
-			s += " path=" + b.Scope.Path
-		}
-		if b.Role != "" {
-			s += " role=" + b.Role
-		}
-		if !b.ExpiresAt.IsZero() {
-			s += " expires=" + b.ExpiresAt.UTC().Format(time.RFC3339)
-		}
-		parts = append(parts, s)
-	}
-	return " Token scope: " + strings.Join(parts, "; ") + ". Use GET /api/v1/auth/token-info to introspect this token."
+	return fmt.Sprintf("You do not have access to the requested resource in organization %q. Use GET /api/v1/auth/token-info to check your scope.", org)
 }
 
 // IsAPIPath reports whether p belongs to the versioned API surface.

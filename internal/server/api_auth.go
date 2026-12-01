@@ -17,6 +17,7 @@ import (
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/email"
 	"github.com/dumhouse/clavis/internal/service"
+	"github.com/dumhouse/clavis/internal/store"
 	"github.com/dumhouse/clavis/pkg/problem"
 )
 
@@ -82,18 +83,16 @@ type meOutput struct {
 	Body sessionBody
 }
 
-// tokenInfoBody is the introspection answer for bearer API tokens. It tells
-// the holder exactly what the token can reach, so a 403 stops being a
-// guessing game about org slugs and scopes.
+// tokenInfoBody describes the authenticated credential's active bindings.
 type tokenInfoBody struct {
-	SubjectKind string         `json:"subject_kind" enum:"user,machine,agent,group" doc:"What kind of subject the token acts as"`
-	SubjectID   string         `json:"subject_id" doc:"ID of the identity or user behind the token"`
-	Name        string         `json:"name" doc:"Human-readable name of the identity or user"`
-	Org         string         `json:"org,omitempty" doc:"Org slug this token belongs to (empty for org-independent personal tokens)"`
-	Bindings    []tokenBinding `json:"bindings" doc:"Concrete scopes the token is bound to; empty means every org-scoped request is denied"`
-	Permissions []string       `json:"permissions" doc:"Union of effective permissions across bindings"`
-	ExpiresAt   *time.Time     `json:"expires_at,omitempty" doc:"Earliest binding expiry, if any"`
-	Hint        string         `json:"hint,omitempty" doc:"Short usage guidance for the token holder"`
+	SubjectKind string         `json:"subject_kind" enum:"user,machine,agent,group" doc:"Subject kind"`
+	SubjectID   string         `json:"subject_id" doc:"ID of the identity or user behind the credential"`
+	Name        string         `json:"name" doc:"Human-readable subject name"`
+	Org         string         `json:"org,omitempty" doc:"Organization slug when the credential is scoped to a single organization"`
+	Bindings    []tokenBinding `json:"bindings" doc:"Active bindings with individually scoped permissions"`
+	Permissions []string       `json:"permissions" doc:"Union of active binding permissions. Each permission applies only in its binding scope and remains subject to resource policies."`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty" doc:"Credential expiry, if known"`
+	Hint        string         `json:"hint,omitempty"`
 }
 
 type tokenBinding struct {
@@ -103,84 +102,101 @@ type tokenBinding struct {
 	Environment string     `json:"environment,omitempty"`
 	Path        string     `json:"path,omitempty"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Unavailable bool       `json:"unavailable,omitempty" doc:"The binding's organization or project could not be resolved"`
+	Permissions []string   `json:"permissions"`
 }
 
 type tokenInfoOutput struct {
-	Body tokenInfoBody
+	CacheControl string `header:"Cache-Control"`
+	Body         tokenInfoBody
 }
 
-// tokenInfoBody builds the introspection answer for the caller's token.
-// Actor bindings carry internal IDs (org/project UUIDs) while users think in
-// slugs, so every scope field is resolved back to its user-facing slug here.
-// Effective permissions are the union of the binding's explicit grants and
-// its builtin role permissions (custom role memberships are not reported:
-// without them the caller's own token cannot read the role definition).
-func (s *Server) tokenInfoBody(ctx context.Context, actor authz.Actor) tokenInfoBody {
-	orgSlug := func(id string) string {
-		if id == "" {
-			return ""
-		}
-		if o, err := s.store.GetOrgByID(ctx, id); err == nil {
-			return o.Slug
-		}
-		return id
-	}
+func (s *Server) tokenInfoBody(ctx context.Context, actor authz.Actor) (tokenInfoBody, error) {
 	body := tokenInfoBody{
-		SubjectKind: string(actor.Kind),
-		SubjectID:   actor.ID,
-		Name:        actor.Name,
-		Bindings:    make([]tokenBinding, 0, len(actor.Bindings)),
+		SubjectKind: string(actor.Kind), SubjectID: actor.ID, Name: actor.Name,
+		Bindings: make([]tokenBinding, 0, len(actor.Bindings)),
 	}
-	perms := map[authz.Permission]struct{}{}
-	var earliest time.Time
+	perms := make(map[authz.Permission]struct{})
+	orgs := make(map[string]struct{})
+	now := s.svc.Now()
+	principal, isSession := principalFrom(ctx)
+	if isSession {
+		expiry := principal.Session.ExpiresAt
+		body.ExpiresAt = &expiry
+	}
 	for _, b := range actor.Bindings {
-		tb := tokenBinding{
-			Role:        b.Role,
-			Org:         orgSlug(b.Scope.OrgID),
-			Project:     s.projectSlug(ctx, b.Scope.ProjectID),
-			Environment: b.Scope.Environment,
-			Path:        b.Scope.Path,
+		if !b.ExpiresAt.IsZero() && !now.Before(b.ExpiresAt) {
+			continue
 		}
-		if tb.Org != "" && body.Org == "" {
-			body.Org = tb.Org
+		tb := tokenBinding{
+			Role: b.Role, Environment: b.Scope.Environment, Path: b.Scope.Path,
+			Permissions: []string{},
 		}
 		if !b.ExpiresAt.IsZero() {
-			exp := b.ExpiresAt
-			tb.ExpiresAt = &exp
-			if earliest.IsZero() || exp.Before(earliest) {
-				earliest = exp
+			expiry := b.ExpiresAt
+			tb.ExpiresAt = &expiry
+			if !isSession && (body.ExpiresAt == nil || expiry.Before(*body.ExpiresAt)) {
+				body.ExpiresAt = &expiry
 			}
 		}
-		if b.Role != "" {
-			if rolePerms, ok := authz.BuiltinRolePermissions(b.Role); ok {
-				for _, p := range rolePerms {
-					perms[p] = struct{}{}
+		if b.Scope.OrgID != "" {
+			org, err := s.store.GetOrgByID(ctx, b.Scope.OrgID)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				tb.Unavailable = true
+			case err != nil:
+				return tokenInfoBody{}, err
+			default:
+				tb.Org = org.Slug
+				orgs[org.Slug] = struct{}{}
+			}
+		}
+		if b.Scope.ProjectID != "" && !tb.Unavailable {
+			project, err := s.store.GetProjectByID(ctx, b.Scope.ProjectID)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				tb.Unavailable = true
+			case err != nil:
+				return tokenInfoBody{}, err
+			case b.Scope.OrgID == "" || project.OrgID != b.Scope.OrgID:
+				tb.Unavailable = true
+			default:
+				tb.Project = project.Slug
+			}
+		}
+		if !tb.Unavailable {
+			bindingPerms := make(map[authz.Permission]struct{})
+			rolePerms, _ := authz.BuiltinRolePermissions(b.Role)
+			for _, permission := range append(rolePerms, b.Permissions...) {
+				if permission.Valid() {
+					bindingPerms[permission] = struct{}{}
+					perms[permission] = struct{}{}
 				}
 			}
-		}
-		for _, p := range b.Permissions {
-			perms[p] = struct{}{}
+			tb.Permissions = sortedPermissionNames(bindingPerms)
 		}
 		body.Bindings = append(body.Bindings, tb)
 	}
-	body.Permissions = make([]string, 0, len(perms))
-	for p := range perms {
-		body.Permissions = append(body.Permissions, string(p))
+	if len(orgs) == 1 {
+		for org := range orgs {
+			body.Org = org
+		}
 	}
-	sort.Strings(body.Permissions)
-	if !earliest.IsZero() {
-		exp := earliest
-		body.ExpiresAt = &exp
+	body.Permissions = sortedPermissionNames(perms)
+	body.Hint = "Check permissions on the binding that matches the organization, project, environment and path of your request."
+	if len(body.Permissions) == 0 {
+		body.Hint = "This credential has no active permissions. Ask an organization administrator to check its role and scope."
 	}
-	body.Hint = "Use this scope with URLs like /api/v1/orgs/" + orgSlugHint(body.Org) + "/projects/<project>/environments/<env>/...; anything outside it returns 403."
-	return body
+	return body, nil
 }
 
-func orgSlugHint(org string) string {
-	if org != "" {
-		return org
+func sortedPermissionNames(perms map[authz.Permission]struct{}) []string {
+	names := make([]string, 0, len(perms))
+	for permission := range perms {
+		names = append(names, string(permission))
 	}
-	return "<org>"
+	sort.Strings(names)
+	return names
 }
 
 type emptyOutput struct{}
@@ -585,16 +601,20 @@ func (s *Server) registerAuthRoutes() error {
 		Method:      http.MethodGet,
 		Path:        "/api/v1/auth/token-info",
 		Summary:     "Introspect the current API token",
-		Description: "Returns what the bearer token (clv_mt_, clv_at_ or clv_pat_) can and cannot reach: its subject kind, organization, project/environment scope, role, effective permissions and expiry. Answers \"why does this token get 403?\" without guessing org slugs.",
+		Description: "Returns the current API token or user session’s active bindings, scoped permissions and expiry.",
 		Tags:        []string{"auth"},
 	}, func(ctx context.Context, _ *struct{}) (*tokenInfoOutput, error) {
 		actor, ok := actorFrom(ctx)
 		if !ok {
-			p := problem.Unauthorized("No API token in request. Introspection applies to bearer tokens (clv_mt_, clv_at_, clv_pat_); browser sessions should use GET /api/v1/auth/me.")
+			p := problem.Unauthorized("Sign in or provide a valid bearer token.")
 			p.Code = "no_token"
 			return nil, withRequestID(ctx, p)
 		}
-		return &tokenInfoOutput{Body: s.tokenInfoBody(ctx, actor)}, nil
+		body, err := s.tokenInfoBody(ctx, actor)
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
+		return &tokenInfoOutput{CacheControl: "no-store", Body: body}, nil
 	})
 
 	if err := s.registry.DeclareAuthenticated(http.MethodPost, "/api/v1/auth/logout", "revokes the caller's own session"); err != nil {
