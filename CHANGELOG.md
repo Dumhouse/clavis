@@ -127,6 +127,9 @@
 
 ### Fixed
 
+- Rotation reports old credential revocation failures, and webhook revoke and rollback accept an empty success response.
+- `clavis init` rejects an unknown explicit project instead of linking a different one.
+
 - Tables in a terminal were misaligned: column widths counted the color codes
   of the bold header. Widths are now measured without them.
 - The masked-output hint quotes the command so it can be pasted back as is.
