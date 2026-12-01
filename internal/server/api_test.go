@@ -2628,6 +2628,80 @@ func TestMachineIdentityTokens(t *testing.T) {
 	}
 }
 
+func TestCustomRoleMachineIdentity(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+
+	// A custom role granted to a machine identity must resolve to live
+	// permissions: identity tokens store only the role name, so the server
+	// has to look up the org's role at authentication time. Regression for
+	// the deny-always behaviour of custom roles on identity tokens.
+	created := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values", "secrets:write"},
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create role = %d body=%s", created.Code, created.Body)
+	}
+	role := decode[struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}](t, created)
+
+	identity := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "deploy-bot", "type": "machine", "role": role.Name,
+		"project": "web-app", "environment": "dev", "expires_in_days": 30,
+	})
+	if identity.Code != http.StatusCreated {
+		t.Fatalf("create identity = %d body=%s", identity.Code, identity.Body)
+	}
+	bot := decode[struct {
+		Token string `json:"token"`
+	}](t, identity)
+
+	bearer := func(path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	resolvePath := "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets:resolve"
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("custom role resolve = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// Production stays outside the identity's environment scope.
+	if rec := bearer("/api/v1/orgs/acme/projects/web-app/environments/prod/secrets:resolve", bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("custom role prod resolve = %d", rec.Code)
+	}
+
+	// Role edits apply immediately: drop read-values and resolve is denied.
+	update := owner.request(http.MethodPatch, "/api/v1/orgs/acme/roles/"+role.ID, map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names"},
+	})
+	if update.Code != http.StatusOK {
+		t.Fatalf("update role = %d body=%s", update.Code, update.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after downgrade = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// A builtin role on the same flow keeps working (no double resolution).
+	builtin := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "builtin-bot", "type": "machine", "role": "Developer",
+		"project": "web-app", "environment": "dev", "expires_in_days": 30,
+	})
+	if builtin.Code != http.StatusCreated {
+		t.Fatalf("create builtin identity = %d body=%s", builtin.Code, builtin.Body)
+	}
+	builtinBot := decode[struct {
+		Token string `json:"token"`
+	}](t, builtin)
+	if rec := bearer(resolvePath, builtinBot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("builtin role resolve = %d body=%s", rec.Code, rec.Body)
+	}
+}
+
 func TestPreferences(t *testing.T) {
 	f := newFixture(t)
 	c, _ := f.setup(t)

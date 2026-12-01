@@ -412,6 +412,18 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 	if identity.Type == "agent" {
 		subjectKind = authz.SubjectAgent
 	}
+	// Custom roles are stored per-org and are not built-in, so bindingGrants
+	// cannot resolve them from the role name alone. Resolve the org's current
+	// role permissions at authentication time: role edits apply immediately,
+	// and a deleted role yields no permissions (fail closed).
+	bindingPermissions := tokenPermissions(scopes.Permissions)
+	if len(bindingPermissions) == 0 && scopes.Role != "" {
+		if _, builtin := authz.BuiltinRolePermissions(scopes.Role); !builtin {
+			if perms, ok := s.RolePermissions(ctx, record.OrgID, scopes.Role); ok {
+				bindingPermissions = perms
+			}
+		}
+	}
 	actor := authz.Actor{
 		ID:   identity.ID,
 		Kind: subjectKind,
@@ -423,7 +435,7 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 				ProjectID:   scopes.ProjectID,
 				Environment: scopes.Environment,
 			},
-			Permissions: tokenPermissions(scopes.Permissions),
+			Permissions: bindingPermissions,
 		}},
 	}
 	if err := s.Store.TouchAccessToken(ctx, record.ID, ip); err != nil {
