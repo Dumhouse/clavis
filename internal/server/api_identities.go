@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -129,6 +130,52 @@ type identityPath struct {
 	Reauth string `header:"X-Clavis-Reauth"`
 }
 
+// rotateIdentityTokenInput lets callers pick a token lifetime. The previously
+// silent-ignored ttl/expires_at spellings are rejected with 422 so callers
+// never assume a TTL that was not applied (F5).
+type rotateIdentityTokenInput struct {
+	Org    string           `path:"org"`
+	ID     string           `path:"id"`
+	Reauth string           `header:"X-Clavis-Reauth"`
+	Body   *rotateTokenBody `required:"false" doc:"Token lifetime options; empty body keeps the default 90 days"`
+}
+
+type rotateTokenBody struct {
+	ExpiresInDays *int `json:"expires_in_days,omitempty" doc:"Token lifetime in days; clamped to [1,365] (agent tokens [1,7])"`
+	TTLSeconds    *int `json:"ttl_seconds,omitempty" doc:"Token lifetime in seconds; rounded up to whole days"`
+	ExpiresAt     any  `json:"expires_at,omitempty" doc:"Not supported; use expires_in_days or ttl_seconds"`
+	TTL           any  `json:"ttl,omitempty" doc:"Not supported; use expires_in_days or ttl_seconds"`
+}
+
+// tokenRotateDays resolves the requested lifetime. Unsupported spellings
+// (expires_at, ttl) yield a validation error instead of being ignored.
+func tokenRotateDays(in *rotateTokenBody) (int, error) {
+	if in == nil {
+		return 90, nil
+	}
+	if in.ExpiresAt != nil {
+		return 0, fmt.Errorf("%w: expires_at is not supported for identity tokens; use expires_in_days or ttl_seconds", service.ErrValidation)
+	}
+	if in.TTL != nil {
+		return 0, fmt.Errorf("%w: ttl is not supported for identity tokens; use expires_in_days or ttl_seconds", service.ErrValidation)
+	}
+	switch {
+	case in.ExpiresInDays != nil:
+		if *in.ExpiresInDays <= 0 {
+			return 0, fmt.Errorf("%w: expires_in_days must be positive", service.ErrValidation)
+		}
+		return *in.ExpiresInDays, nil
+	case in.TTLSeconds != nil:
+		if *in.TTLSeconds <= 0 {
+			return 0, fmt.Errorf("%w: ttl_seconds must be positive", service.ErrValidation)
+		}
+		// Round up to whole days; a 60s token is a 1-day token.
+		return (*in.TTLSeconds + 86399) / 86400, nil
+	default:
+		return 90, nil
+	}
+}
+
 type agentSessionOutput struct {
 	Body struct {
 		Token       string    `json:"token" doc:"Agent token; keep it in memory only"`
@@ -243,12 +290,16 @@ func (s *Server) registerIdentityRoutes() error {
 	huma.Register(s.api, huma.Operation{
 		OperationID: "rotate-identity-token", Method: http.MethodPost, Path: "/api/v1/orgs/{org}/identities/{id}/tokens",
 		Summary: "Rotate an identity token", Tags: []string{"identities"}, DefaultStatus: http.StatusCreated,
-	}, func(ctx context.Context, in *identityPath) (*identityOutput, error) {
+	}, func(ctx context.Context, in *rotateIdentityTokenInput) (*identityOutput, error) {
 		if err := s.requireReauth(ctx, in.Reauth); err != nil {
 			return nil, err
 		}
+		days, err := tokenRotateDays(in.Body)
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
 		actor, _ := actorFrom(ctx)
-		result, err := s.svc.RotateIdentityToken(ctx, actor, in.Org, in.ID, 90, metaFrom(ctx))
+		result, err := s.svc.RotateIdentityToken(ctx, actor, in.Org, in.ID, days, metaFrom(ctx))
 		if err != nil {
 			return nil, s.apiError(ctx, err)
 		}
