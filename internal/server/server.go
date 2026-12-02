@@ -558,12 +558,38 @@ func (s *Server) registerRoutes() error {
 		problem.Write(w, p)
 	})
 	s.router.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		// RFC 9110 §15.5.5: 405 must carry an Allow header so clients can
+		// discover the methods that do match the path.
+		if allow := s.allowedMethods(r.URL.Path); allow != "" {
+			w.Header().Set("Allow", allow)
+		}
 		p := problem.New(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 		p.RequestID = middleware.GetReqID(r.Context())
 		problem.Write(w, p)
 	})
 
 	return s.registry.Validate()
+}
+
+// allowedMethods probes the registered routes for path and returns the
+// Allow header value listing every method that matches it. HEAD is included
+// implicitly whenever GET matches, mirroring net/http conventions.
+func (s *Server) allowedMethods(path string) string {
+	methods := []string{http.MethodGet, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions}
+	var allowed []string
+	for _, m := range methods {
+		if s.router.Find(chi.NewRouteContext(), m, path) != "" {
+			allowed = append(allowed, m)
+		}
+	}
+	if len(allowed) == 0 {
+		return ""
+	}
+	if len(allowed) > 0 && allowed[0] == http.MethodGet {
+		allowed = append([]string{http.MethodGet, http.MethodHead}, allowed[1:]...)
+	}
+	return strings.Join(allowed, ", ")
 }
 
 // VersionBody is returned by GET /api/v1/version.

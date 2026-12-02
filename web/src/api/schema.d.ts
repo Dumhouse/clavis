@@ -1356,7 +1356,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List environments */
+        get: operations["list-environments"];
         put?: never;
         /** Create an environment */
         post: operations["create-environment"];
@@ -3214,6 +3215,9 @@ export interface components {
             slug: string;
             /** @enum {string} */
             type: "development" | "preview" | "staging" | "production";
+        };
+        EnvironmentsOutputBody: {
+            environments: components["schemas"]["EnvBody"][] | null;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -7582,6 +7586,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaseOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-environments": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Short-lived token from /auth/reauthenticate */
+                "X-Clavis-Reauth"?: string;
+            };
+            path: {
+                /** @description Organization slug */
+                org: string;
+                /** @description Project slug */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentsOutputBody"];
                 };
             };
             /** @description Error */
