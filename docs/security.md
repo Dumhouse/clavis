@@ -60,6 +60,8 @@ A per-project "vault mode" where the project key is wrapped to each member's cli
 
 ## 3. Authentication
 
+- **Credential precedence:** `Authorization: Bearer` is the only accepted credential when the header is present — a session cookie sent alongside it is ignored, never used as a fallback. A request that carries an invalid bearer fails with `401` instead of silently acting as the browser session, so audit events are always attributed to the credential that actually authorized the call and a leaked/rotated token cannot hide behind a live session.
+
 ### Humans
 - **First-run setup:** the setup wizard requires a **one-time setup token** printed to the server log and written to `<data-dir>/setup-token` (0600). This stops whoever reaches a fresh server first from claiming admin. The wizard closes permanently once the first admin exists.
 - **Passwords:** argon2id (m=64 MiB, t=3, p=2; parameters stored with the hash and upgradable on login). Optional breached-password check against the HIBP k-anonymity API, **off by default** because it contacts a third party. Minimum length 12, no composition rules.
@@ -99,7 +101,7 @@ A per-project "vault mode" where the project key is wrapped to each member's cli
 
 ## 5. Audit log
 
-- Every authentication event, secret read/write/delete, permission change, export, and settings change is logged. **Secret values are never logged**; key names are logged only as blind-index references plus the encrypted name.
+- Every authentication event, secret read/write/delete, permission change, export, and settings change is logged. **RBAC denials are logged too:** every `403` from the authorization layer appends an `authz.denied` event (actor, requested permission, scope, reason, method, path, request id) to the same per-org hash chain. **Secret values are never logged**; key names are logged only as blind-index references plus the encrypted name.
 - **Tamper-evident:** each event stores `hash = SHA-256(prev_hash || canonical(event))` per org. The server signs new audit heads at startup and daily by default. Set `audit.checkpoint_interval` or `CLAVIS_AUDIT_CHECKPOINT_INTERVAL` to change the cadence, or set it to `0s` to disable scheduling. Set `audit.checkpoint_dir` (or `CLAVIS_AUDIT_CHECKPOINT_DIR`) to an existing directory on separate storage to export signed checkpoint JSON automatically. The checkpoint list API also returns the complete signed payload. Retain independent copies of checkpoints and the trusted public key outside the database: an attacker who can rewrite the database can otherwise remove checkpoints or replace an unanchored chain.
 - **Exports:** webhook, syslog, Splunk HEC, Datadog, Elastic/OpenSearch, and S3. Formats are JSON or CEF. Exporters run asynchronously with bounded queues, so a slow destination cannot block writes. Retention is configurable and unlimited by default.
 
