@@ -36,6 +36,15 @@
       ]
     },
     {
+      "id": "backups",
+      "title": "Backups",
+      "description": "Save encrypted archives and restore project secrets.",
+      "commands": [
+        "backup",
+        "restore"
+      ]
+    },
+    {
       "id": "import",
       "title": "Import and scan",
       "description": "Bring existing `.env` files and other secret managers in, and find secrets that leaked into code.",
@@ -378,6 +387,7 @@
       "subcommands": [
         "admin audit",
         "admin backup",
+        "admin backup-ui",
         "admin migrate-db",
         "admin reset-password",
         "admin restore",
@@ -479,6 +489,36 @@
       ]
     },
     {
+      "path": "admin backup-ui",
+      "slug": "admin-backup-ui",
+      "parent": "admin",
+      "group": "server",
+      "usage": "clavis admin backup-ui [flags]",
+      "summary": "Open the local instance backup and recovery interface",
+      "description": "Open the local browser interface for full database backup and verification. Use --allow-restore on the recovery host to enable offline restore.",
+      "examples": [
+        {
+          "run": "clavis admin backup-ui --config /etc/clavis/clavis.yaml"
+        }
+      ],
+      "flags": [
+        {
+          "name": "allow-restore",
+          "usage": "enable offline database restoration"
+        },
+        {
+          "name": "config",
+          "type": "string",
+          "usage": "configuration file"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "admin backup",
+        "admin restore"
+      ]
+    },
+    {
       "path": "admin migrate-db",
       "slug": "admin-migrate-db",
       "parent": "admin",
@@ -565,7 +605,7 @@
       "group": "server",
       "usage": "clavis admin restore FILE [flags]",
       "summary": "Restore an encrypted database backup",
-      "description": "Restore an encrypted backup while the server is stopped. The previous SQLite database is kept with a timestamp suffix.",
+      "description": "Restore an encrypted backup while the server is stopped. The previous SQLite database is retained. PostgreSQL requires an empty destination database.",
       "examples": [
         {
           "run": "clavis admin restore clavis-backup.enc --yes"
@@ -927,6 +967,70 @@
           "type": "int",
           "default": "50",
           "usage": "number of events (1-200)"
+        }
+      ],
+      "subcommands": [],
+      "related": []
+    },
+    {
+      "path": "backup",
+      "slug": "backup",
+      "group": "backups",
+      "usage": "clavis backup \u003ccommand\u003e",
+      "summary": "Save an encrypted archive of project secrets",
+      "description": "Archive secrets from a project or from all environments where your login can read values. Keep the recovery key separate.",
+      "examples": [
+        {
+          "run": "clavis backup --key-file recovery.key --out project.clvportable"
+        },
+        {
+          "run": "clavis backup --all --key-file recovery.key --out all.clvportable"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "usage": "include all projects and environments you can back up"
+        },
+        {
+          "name": "key-file",
+          "type": "string",
+          "usage": "read the recovery key from a file instead of prompting"
+        },
+        {
+          "name": "out",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "archive file to create"
+        }
+      ],
+      "subcommands": [
+        "backup keygen"
+      ],
+      "related": [
+        "restore",
+        "admin backup"
+      ]
+    },
+    {
+      "path": "backup keygen",
+      "slug": "backup-keygen",
+      "parent": "backup",
+      "group": "backups",
+      "usage": "clavis backup keygen [flags]",
+      "summary": "Generate a random recovery key",
+      "description": "Write a randomly generated 256-bit recovery key to a new private file.",
+      "examples": [
+        {
+          "run": "clavis backup keygen --out recovery.key"
+        }
+      ],
+      "flags": [
+        {
+          "name": "out",
+          "shorthand": "o",
+          "type": "string",
+          "usage": "private recovery key file to create"
         }
       ],
       "subcommands": [],
@@ -2187,6 +2291,10 @@
           "name": "agent",
           "type": "string",
           "usage": "agent identity name; starts an in-memory session with your login (env CLAVIS_AGENT)"
+        },
+        {
+          "name": "sandbox",
+          "usage": "run secret-bearing commands in a Linux bubblewrap sandbox and suppress output"
         }
       ],
       "subcommands": [],
@@ -2398,6 +2506,42 @@
       "related": [
         "init",
         "doctor"
+      ]
+    },
+    {
+      "path": "restore",
+      "slug": "restore",
+      "group": "backups",
+      "usage": "clavis restore FILE [flags]",
+      "summary": "Preview or restore an encrypted project archive",
+      "description": "Preview a portable archive or use --yes to restore listed secrets as new versions. Other secrets stay in place.",
+      "examples": [
+        {
+          "run": "clavis restore project.clvportable --key-file recovery.key"
+        },
+        {
+          "run": "clavis restore project.clvportable --key-file recovery.key --yes"
+        }
+      ],
+      "flags": [
+        {
+          "name": "key-file",
+          "type": "string",
+          "usage": "read the recovery key from a file instead of prompting"
+        },
+        {
+          "name": "only-project",
+          "usage": "restore only the selected organization and project"
+        },
+        {
+          "name": "yes",
+          "usage": "apply the restore instead of previewing"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "backup",
+        "admin restore"
       ]
     },
     {

@@ -514,6 +514,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups/portable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an encrypted portable backup */
+        post: operations["create-portable-backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or restore an encrypted portable backup */
+        post: operations["restore-portable-backup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invites/{token}": {
         parameters: {
             query?: never;
@@ -1565,6 +1599,23 @@ export interface paths {
         };
         /** List rotation runs */
         get: operations["list-rotation-runs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/projects/{project}/environments/{env}/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read schema metadata in an environment */
+        get: operations["get-environment-schema"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3586,6 +3637,32 @@ export interface components {
         PersonalTokensOutputBody: {
             tokens: components["schemas"]["PersonalTokenBody"][] | null;
         };
+        PortableBackupInputBody: {
+            org?: string;
+            project?: string;
+            recovery_key: string;
+        };
+        PortableBackupOutputBody: {
+            archive: string;
+        };
+        PortableRestoreInputBody: {
+            archive: string;
+            confirm?: boolean;
+            org?: string;
+            project?: string;
+            recovery_key: string;
+        };
+        PortableRestoreOutputBody: {
+            failed?: boolean;
+            projects: components["schemas"]["PortableRestoreTarget"][] | null;
+        };
+        PortableRestoreTarget: {
+            applied: boolean;
+            /** Format: int64 */
+            count: number;
+            org: string;
+            project: string;
+        };
         PreferencesBody: {
             appearance: string;
             date_format?: string;
@@ -3849,6 +3926,7 @@ export interface components {
             type: "string" | "url" | "int" | "bool" | "json" | "enum";
         };
         SchemaOutputBody: {
+            environment_type?: string;
             schema: components["schemas"]["SchemaEntryBody"][] | null;
         };
         ScimTokenBody: {
@@ -5211,6 +5289,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-portable-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortableBackupInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortableBackupOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-portable-backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PortableRestoreInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortableRestoreOutputBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -8095,6 +8241,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RotationRunsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-environment-schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+                project: string;
+                env: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchemaOutputBody"];
                 };
             };
             /** @description Error */

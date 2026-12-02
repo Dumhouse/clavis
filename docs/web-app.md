@@ -69,6 +69,15 @@ environment. To move many keys at once, with review and a snapshot, use
 server, so keys whose value is the same are skipped instead of creating new
 versions. Pick the kind and folder for the checked keys at once.
 
+## Back up or restore a project
+
+Open **Backups** inside a project to archive its current secrets, or use
+**Backups** in the sidebar for every environment where you can read values.
+Download the encrypted archive and keep its recovery key separately. Restore
+previews the destination projects before writing new versions.
+
+[Backup and restore guide](./backups)
+
 ## Display settings
 
 **Your account → Appearance** sets the theme and style, the date format

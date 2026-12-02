@@ -67,6 +67,8 @@ type Server struct {
 	instanceID string
 	updates    *updateStatus
 
+	portableBackupBusy chan struct{}
+
 	setupNotice []any // first-run setup log fields, logged once the listener is bound
 }
 
@@ -499,6 +501,9 @@ func (s *Server) registerRoutes() error {
 	if err := s.registerReauthRoutes(); err != nil {
 		return err
 	}
+	if err := s.registerBackupRoutes(); err != nil {
+		return err
+	}
 	if err := s.registerSnapshotRoutes(); err != nil {
 		return err
 	}
@@ -703,7 +708,11 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 func (s *Server) bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.Server.MaxBodyBytes)
+			limit := s.cfg.Server.MaxBodyBytes
+			if r.Method == http.MethodPost && r.URL.Path == restorePortablePath {
+				limit = maxPortableRequestBytes
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})

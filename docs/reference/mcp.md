@@ -45,6 +45,7 @@ clavis mcp --agent coding-agent
 
 <dl class="cli-flags">
 <div class="cli-flag" id="flag-agent"><dt><code>--agent string</code></dt><dd>agent identity name; starts an in-memory session with your login (env CLAVIS_AGENT)</dd></div>
+<div class="cli-flag" id="flag-sandbox"><dt><code>--sandbox</code></dt><dd>run secret-bearing commands in a Linux bubblewrap sandbox and suppress output</dd></div>
 </dl>
 
 ## Details

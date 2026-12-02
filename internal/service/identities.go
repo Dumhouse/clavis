@@ -72,6 +72,7 @@ type IdentityView struct {
 
 type tokenScopes struct {
 	Role        string   `json:"role"`
+	RoleID      string   `json:"role_id,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
 	ProjectID   string   `json:"project_id,omitempty"`
 	Environment string   `json:"environment,omitempty"`
@@ -105,6 +106,7 @@ func (s *Service) CreateIdentity(ctx context.Context, actor authz.Actor, orgSlug
 		return nil, fmt.Errorf("%w: identity type must be machine or agent", ErrValidation)
 	}
 	var agentPermissions []authz.Permission
+	var roleID string
 	if in.Type == "agent" {
 		// Agents are intentionally limited to discovering keys and using them.
 		// They cannot read values, write, delete, manage, or change their own
@@ -120,11 +122,28 @@ func (s *Service) CreateIdentity(ctx context.Context, actor authz.Actor, orgSlug
 		if in.Role == "" {
 			in.Role = authz.RoleDeveloper
 		}
-		if !s.CanGrantRole(ctx, actor, org.ID, in.Role, scope) {
-			return nil, fmt.Errorf("%w: you cannot grant a role with more permissions than you hold", ErrForbidden)
+		perms, builtin := authz.BuiltinRolePermissions(in.Role)
+		if !builtin {
+			role, err := s.Store.GetRoleByName(ctx, org.ID, in.Role)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, fmt.Errorf("%w: unknown role", ErrValidation)
+			}
+			if err != nil {
+				return nil, err
+			}
+			// A case-insensitive lookup may find a built-in role.
+			if role.Builtin {
+				in.Role = role.Name
+				perms, _ = authz.BuiltinRolePermissions(role.Name)
+			} else {
+				roleID = role.ID
+				perms = parsePermissions(role.Permissions)
+			}
 		}
-		if _, ok := s.RolePermissions(ctx, org.ID, in.Role); !ok {
-			return nil, fmt.Errorf("%w: unknown role", ErrValidation)
+		for _, perm := range perms {
+			if !s.Engine.Authorize(actor, perm, scope, s.Now()).Allowed {
+				return nil, fmt.Errorf("%w: you cannot grant a role with more permissions than you hold", ErrForbidden)
+			}
 		}
 	}
 
@@ -199,7 +218,7 @@ func (s *Service) CreateIdentity(ctx context.Context, actor authz.Actor, orgSlug
 	}
 
 	scopes := tokenScopes{
-		Role: in.Role, ProjectID: projectID, Environment: environment,
+		Role: in.Role, RoleID: roleID, ProjectID: projectID, Environment: environment,
 	}
 	for _, perm := range agentPermissions {
 		scopes.Permissions = append(scopes.Permissions, string(perm))
@@ -332,6 +351,10 @@ func (s *Service) RotateIdentityToken(ctx context.Context, actor authz.Actor, or
 		if len(scopes.Permissions) == 0 {
 			scopes.Permissions = []string{string(authz.SecretsReadNames), string(authz.SecretsUse)}
 		}
+	} else if scopes.RoleID == "" && scopes.Role != "" && len(scopes.Permissions) == 0 {
+		if _, builtin := authz.BuiltinRolePermissions(scopes.Role); !builtin {
+			return nil, fmt.Errorf("%w: recreate this identity to explicitly assign its custom role", ErrValidation)
+		}
 	}
 	if _, err := s.Store.DeleteTokensForIdentity(ctx, identity.ID); err != nil {
 		return nil, err
@@ -412,6 +435,16 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 	if identity.Type == "agent" {
 		subjectKind = authz.SubjectAgent
 	}
+	// Custom roles are stored per-org and are not built-in, so bindingGrants
+	// cannot resolve them from the role name alone. Resolve the org's current
+	// role permissions at authentication time: role edits apply immediately,
+	// and a deleted role yields no permissions (fail closed).
+	bindingPermissions := tokenPermissions(scopes.Permissions)
+	if identity.Type == "machine" && len(scopes.Permissions) == 0 && scopes.RoleID != "" {
+		if role, err := s.Store.GetRole(ctx, record.OrgID, scopes.RoleID); err == nil && !role.Builtin {
+			bindingPermissions = parsePermissions(role.Permissions)
+		}
+	}
 	actor := authz.Actor{
 		ID:   identity.ID,
 		Kind: subjectKind,
@@ -423,7 +456,7 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 				ProjectID:   scopes.ProjectID,
 				Environment: scopes.Environment,
 			},
-			Permissions: tokenPermissions(scopes.Permissions),
+			Permissions: bindingPermissions,
 		}},
 	}
 	if err := s.Store.TouchAccessToken(ctx, record.ID, ip); err != nil {

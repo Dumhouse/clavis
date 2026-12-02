@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,6 +34,7 @@ import (
 
 	"github.com/dumhouse/clavis/internal/audit"
 	"github.com/dumhouse/clavis/internal/authn"
+	"github.com/dumhouse/clavis/internal/cli"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/crypto"
 	"github.com/dumhouse/clavis/internal/email"
@@ -2631,6 +2633,148 @@ func TestMachineIdentityTokens(t *testing.T) {
 	}
 }
 
+func TestCustomRoleMachineIdentity(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+
+	// A custom role granted to a machine identity must resolve to live
+	// permissions: identity tokens store only the role name, so the server
+	// has to look up the org's role at authentication time. Regression for
+	// the deny-always behaviour of custom roles on identity tokens.
+	created := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values", "secrets:write"},
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create role = %d body=%s", created.Code, created.Body)
+	}
+	role := decode[struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}](t, created)
+
+	identity := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "deploy-bot", "type": "machine", "role": role.Name,
+		"project": "web-app", "environment": "dev", "expires_in_days": 30,
+	})
+	if identity.Code != http.StatusCreated {
+		t.Fatalf("create identity = %d body=%s", identity.Code, identity.Body)
+	}
+	bot := decode[struct {
+		Token string `json:"token"`
+	}](t, identity)
+
+	bearer := func(path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+	resolvePath := "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets:resolve"
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("custom role resolve = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// Production stays outside the identity's environment scope.
+	if rec := bearer("/api/v1/orgs/acme/projects/web-app/environments/prod/secrets:resolve", bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("custom role prod resolve = %d", rec.Code)
+	}
+	if rec := owner.request(http.MethodPost, "/api/v1/orgs/acme/projects", map[string]string{"name": "Payments", "slug": "payments"}); rec.Code != http.StatusCreated {
+		t.Fatalf("create second project = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer("/api/v1/orgs/acme/projects/payments/environments/dev/secrets:resolve", bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("cross-project resolve = %d body=%s", rec.Code, rec.Body)
+	}
+	useRole := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "UseOnly", "permissions": []string{"secrets:read-names", "secrets:use"},
+	})
+	if useRole.Code != http.StatusCreated {
+		t.Fatalf("create use-only role = %d body=%s", useRole.Code, useRole.Body)
+	}
+	useIdentity := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "use-only", "type": "machine", "role": "UseOnly", "project": "web-app", "environment": "dev",
+	})
+	if useIdentity.Code != http.StatusCreated {
+		t.Fatalf("create use-only identity = %d body=%s", useIdentity.Code, useIdentity.Body)
+	}
+	useBot := decode[struct {
+		Token string `json:"token"`
+	}](t, useIdentity)
+	if rec := bearer(resolvePath+"?channel=export", useBot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("use-only resolve = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// Role edits apply immediately: drop read-values and resolve is denied.
+	update := owner.request(http.MethodPatch, "/api/v1/orgs/acme/roles/"+role.ID, map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names"},
+	})
+	if update.Code != http.StatusOK {
+		t.Fatalf("update role = %d body=%s", update.Code, update.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after downgrade = %d body=%s", rec.Code, rec.Body)
+	}
+	update = owner.request(http.MethodPatch, "/api/v1/orgs/acme/roles/"+role.ID, map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values"},
+	})
+	if update.Code != http.StatusOK {
+		t.Fatalf("restore role = %d body=%s", update.Code, update.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("resolve after upgrade = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodDelete, "/api/v1/orgs/acme/roles/"+role.ID, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete role = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after role deletion = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodPost, "/api/v1/orgs/acme/roles", map[string]any{
+		"name": "Deployer", "permissions": []string{"secrets:read-names", "secrets:read-values"},
+	}); rec.Code != http.StatusCreated {
+		t.Fatalf("recreate role = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("resolve after role recreation = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// A pre-upgrade token carries a name but no verifiable role ID.
+	record, _, err := f.st.GetAccessTokenByHash(context.Background(), authn.HashToken(bot.Token))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]any
+	if err := json.Unmarshal([]byte(record.Scopes), &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "role_id")
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.st.DB().Exec(`UPDATE access_tokens SET scopes = ? WHERE id = ?`, string(raw), record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if rec := bearer(resolvePath, bot.Token); rec.Code != http.StatusForbidden {
+		t.Fatalf("legacy role granted access = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// A builtin role on the same flow keeps working (no double resolution).
+	builtin := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "builtin-bot", "type": "machine", "role": "Developer",
+		"project": "web-app", "environment": "dev", "expires_in_days": 30,
+	})
+	if builtin.Code != http.StatusCreated {
+		t.Fatalf("create builtin identity = %d body=%s", builtin.Code, builtin.Body)
+	}
+	builtinBot := decode[struct {
+		Token string `json:"token"`
+	}](t, builtin)
+	if rec := bearer(resolvePath, builtinBot.Token); rec.Code != http.StatusOK {
+		t.Fatalf("builtin role resolve = %d body=%s", rec.Code, rec.Body)
+	}
+}
+
 func TestPreferences(t *testing.T) {
 	f := newFixture(t)
 	c, _ := f.setup(t)
@@ -3768,6 +3912,34 @@ func TestDelegatedAgentSessions(t *testing.T) {
 	}
 	if rec := bearer(patSession.Token, http.MethodGet, agentSecrets+url.QueryEscape("npm test")); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("session after PAT revoke = %d body=%s", rec.Code, rec.Body)
+	}
+
+	other := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "revoked-agent", "type": "agent", "project": "web-app", "environment": "dev",
+	})
+	if other.Code != http.StatusCreated {
+		t.Fatalf("create second agent = %d body=%s", other.Code, other.Body)
+	}
+	otherAgent := decode[struct {
+		Identity struct {
+			ID string `json:"id"`
+		} `json:"identity"`
+	}](t, other)
+	otherPath := "/api/v1/orgs/acme/identities/revoked-agent/sessions"
+	otherSession := owner.request(http.MethodPost, otherPath, nil)
+	if otherSession.Code != http.StatusCreated {
+		t.Fatalf("start second session = %d body=%s", otherSession.Code, otherSession.Body)
+	}
+	otherToken := decode[sessionBody](t, otherSession).Token
+	if rec := owner.requestHeaders(http.MethodDelete, "/api/v1/orgs/acme/identities/"+otherAgent.Identity.ID, nil,
+		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke agent = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := bearer(otherToken, http.MethodGet, agentSecrets+url.QueryEscape("npm test")); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session after identity revoke = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec := owner.request(http.MethodPost, otherPath, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("renew revoked identity = %d body=%s", rec.Code, rec.Body)
 	}
 
 	// Logging out ends sessions started from that login.
@@ -5086,5 +5258,103 @@ func TestScheduledAuditCheckpoints(t *testing.T) {
 	svc.CheckpointAuditChains(ctx, retain)
 	if len(retained) != 2 {
 		t.Fatalf("expected a new retained checkpoint, got %d", len(retained))
+	}
+}
+
+func TestMCPSubprocess(t *testing.T) {
+	if os.Getenv("CLAVIS_TEST_MCP_CHILD") != "1" {
+		return
+	}
+	cmd := cli.NewRootCommand()
+	cmd.SetArgs([]string{"mcp", "--org", "acme", "--project", "web-app", "--env", "dev", "--agent", "mcp-agent"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMCPPersistentProcessRejectsRevokedIdentity(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+	created := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]string{
+		"name": "mcp-agent", "type": "agent", "project": "web-app", "environment": "dev",
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create agent: %d %s", created.Code, created.Body)
+	}
+	agent := decode[struct {
+		Identity struct {
+			ID string `json:"id"`
+		} `json:"identity"`
+	}](t, created)
+	pat := owner.request(http.MethodPost, "/api/v1/orgs/acme/tokens", map[string]any{
+		"permissions": []string{"secrets:read-names", "secrets:use"}, "expires_in_days": 1,
+	})
+	if pat.Code != http.StatusCreated {
+		t.Fatalf("create PAT: %d %s", pat.Code, pat.Body)
+	}
+	token := decode[struct {
+		Token string `json:"token"`
+	}](t, pat).Token
+	httpServer := httptest.NewServer(f.srv.Handler())
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := owner.request(http.MethodPut, "/api/v1/orgs/acme/identities/"+agent.Identity.ID+"/commands",
+		map[string]any{"commands": []string{exe + " -test.run=^$"}}); rec.Code != http.StatusOK {
+		t.Fatalf("allow test command: %d %s", rec.Code, rec.Body)
+	}
+	child := exec.CommandContext(ctx, exe, "-test.run=^TestMCPSubprocess$") //nolint:gosec // Runs the current test binary.
+	child.Dir = t.TempDir()
+	child.Env = append(os.Environ(), "CLAVIS_TEST_MCP_CHILD=1", "CLAVIS_SERVER="+httpServer.URL, "CLAVIS_TOKEN="+token)
+	input, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.Stderr = os.Stderr
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = input.Close(); _ = child.Wait() }()
+	decoder := json.NewDecoder(output)
+	call := func(id int, tool string) bool {
+		t.Helper()
+		request := map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/call",
+			"params": map[string]any{"name": tool, "arguments": map[string]any{
+				"command": exe, "args": []string{"-test.run=^$"},
+			}},
+		}
+		if err := json.NewEncoder(input).Encode(request); err != nil {
+			t.Fatal(err)
+		}
+
+		var response struct {
+			ID     int             `json:"id"`
+			Error  json.RawMessage `json:"error"`
+			Result struct {
+				IsError bool `json:"isError"`
+			} `json:"result"`
+		}
+		if err := decoder.Decode(&response); err != nil || response.ID != id || len(response.Error) != 0 {
+			t.Fatalf("MCP response: %+v, %v", response, err)
+		}
+		return response.Result.IsError
+	}
+	if call(1, "run_with_secrets") || call(2, "list_secrets") || call(3, "check_env") {
+		t.Fatal("live session rejected before revocation")
+	}
+	if rec := owner.requestHeaders(http.MethodDelete, "/api/v1/orgs/acme/identities/"+agent.Identity.ID, nil,
+		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke identity: %d %s", rec.Code, rec.Body)
+	}
+	if !call(4, "run_with_secrets") || !call(5, "list_secrets") || !call(6, "check_env") {
+		t.Fatal("live MCP process accepted revoked session")
 	}
 }
