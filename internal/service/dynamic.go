@@ -169,7 +169,7 @@ func (s *Service) ListDynamicConfigs(ctx context.Context, actor authz.Actor, org
 // host, denied assume-role, ...) into a validation-flavored error carrying
 // the provider detail, instead of an opaque internal error (F19).
 func engineFailure(engine string, err error) error {
-	return fmt.Errorf("%w: %s engine could not create credentials: %v", ErrValidation, engine, err)
+	return fmt.Errorf("%w: %s engine could not create credentials: %w", ErrValidation, engine, err)
 }
 
 func (s *Service) CreateLease(ctx context.Context, actor authz.Actor, orgSlug, projectSlug, configID string, ttlSeconds int, meta AuditMeta) (*LeaseResult, error) {
