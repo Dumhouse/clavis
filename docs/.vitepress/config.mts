@@ -142,6 +142,7 @@ export default defineConfig({
           { text: 'Download', link: '/download' },
           { text: 'Quickstart', link: '/quickstart' },
           { text: 'Using the web app', link: '/web-app' },
+          { text: 'Backup and restore', link: '/backups' },
           { text: 'FAQ', link: '/faq' },
           { text: 'Install wizard (Docker)', link: '/install' },
           { text: 'Product tour', link: '/screenshots' },

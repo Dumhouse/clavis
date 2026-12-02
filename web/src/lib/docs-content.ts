@@ -78,6 +78,41 @@ export const guides: DocGuide[] = [
     },
   },
   {
+    id: 'backups',
+    title: 'Backup and restore',
+    summary: 'Save encrypted project archives, preview restores, and recover a full instance.',
+    tags: ['backup', 'restore', 'archive', 'recovery key', 'disaster recovery'],
+    steps: [
+      {
+        title: 'Back up a project or all accessible projects',
+        body: 'Open Backups inside a project, or open Backups from the sidebar for all environments where you can read secret values. Generate a recovery key and keep it separate from the encrypted archive.',
+        snippets: [
+          { code: 'clavis backup keygen --out recovery.key' },
+          {
+            code: 'clavis backup --org acme --project web-app --key-file recovery.key --out web.clvportable',
+          },
+          { code: 'clavis backup --all --key-file recovery.key --out accessible.clvportable' },
+        ],
+      },
+      {
+        title: 'Preview and restore project secrets',
+        body: 'In Backups, choose the encrypted archive and provide its recovery key. Preview the destinations before restoring. Existing keys get a new version and unlisted keys stay in place.',
+        snippets: [
+          { code: 'clavis restore web.clvportable --key-file recovery.key' },
+          { code: 'clavis restore web.clvportable --key-file recovery.key --yes' },
+        ],
+      },
+      {
+        title: 'Recover a full instance',
+        body: 'The instance operator can open the local recovery interface on the host. Keep the root key and server configuration separately. Stop Clavis and its workers before restoring, and use an empty PostgreSQL destination.',
+        snippets: [
+          { code: 'clavis admin backup-ui --config /etc/clavis/clavis.yaml' },
+          { code: 'clavis admin backup-ui --config /etc/clavis/clavis.yaml --allow-restore' },
+        ],
+      },
+    ],
+  },
+  {
     id: 'schema',
     title: 'Typed schema and CI',
     summary: 'Declare types, required environments, patterns, and enums — then gate CI on them.',

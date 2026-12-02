@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/netip"
@@ -12,6 +13,8 @@ import (
 // clientIPResolver rewrites r.RemoteAddr to the real client address, but only
 // when the request arrives from a trusted proxy. Unlike chi's RealIP, a client
 // that talks to the server directly cannot spoof its address with headers.
+type trustedHTTPSProxyKey struct{}
+
 type clientIPResolver struct {
 	trusted []netip.Prefix
 }
@@ -43,6 +46,10 @@ func (c *clientIPResolver) middleware(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if addr, err := netip.ParseAddr(peer); err == nil && c.isTrusted(addr) && r.Header.Get("X-Forwarded-Proto") == "https" {
+			r = r.WithContext(context.WithValue(r.Context(), trustedHTTPSProxyKey{}, true))
+		}
 		if ip := c.resolve(r); ip != "" {
 			r.RemoteAddr = ip
 		}
