@@ -27,17 +27,16 @@
   schema does not know — used to pass `GET /audit-events/verify` with
   `chain_valid: true`; such edits now break the hash and are reported as a
   corrupt chain at the exact sequence number.
-- The previously silent-ignored lifetime spellings (`ttl`, `expires_at`) on
-  token minting are rejected with `422 validation_failed` instead of being
-  dropped — a request that asks for a TTL can no longer silently receive a
-  90-day token.
-- Creating an agent identity with an explicit non-`Agent` role returns `422`
-  explaining that agent identities always use the built-in Agent role;
-  previously the requested role was silently discarded.
-- Deleting a secret now requires step-up re-authentication for human
-  sessions (`403 reauth_required` + `X-Clavis-Reauth` on retry), matching
-  mint/rotate/revoke of identities. The web UI and CLI prompt for the
-  password; machine and agent tokens are unaffected.
+- A rotation run whose provider fails (unreachable webhook or database,
+  denied assume-role) now returns a 2xx response with `status: "failed"` in
+  the run payload instead of an opaque `500 internal_error`. The failure is
+  already recorded in the run history and the audit log; the API no longer
+  hides it. `POST leases` on a dynamic config whose engine endpoint is
+  unreachable returns `422 validation_failed` with the provider detail
+  instead of a 500.
+- Concurrent writes of the same secret no longer fail with `500`: the write
+  that loses the version race returns `409` with code `stale_write` and a
+  re-read-and-retry hint. Stored versions remain gapless.
 
 ## v0.4.0 — 2026-12-02
 
