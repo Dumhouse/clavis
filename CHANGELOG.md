@@ -17,6 +17,12 @@
   won, so an invalid or expired token was silently ignored, audit events were
   attributed to the wrong actor, and a leaked token could not be detected
   while its owner had a live session. Invalid bearers now return `401`.
+- Audit chain verification now hashes each event's stored `details` JSON
+  verbatim instead of re-encoding it through the typed schema. Editing the
+  `details` column directly in the database — including injecting keys the
+  schema does not know — used to pass `GET /audit-events/verify` with
+  `chain_valid: true`; such edits now break the hash and are reported as a
+  corrupt chain at the exact sequence number.
 
 ## v0.4.0 — 2026-12-02
 
