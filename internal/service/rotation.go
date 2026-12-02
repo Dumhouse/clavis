@@ -322,7 +322,10 @@ func (s *Service) rotatePolicy(ctx context.Context, org *store.Org, project *sto
 		finish("failed", "verify", "new value did not verify")
 		return run, fmt.Errorf("%w: rotated value did not verify", ErrValidation)
 	}
-	_ = s.rotateRevokeOld(ctx, policy.Provider, rawConfig, current.Value, result)
+	if err := s.rotateRevokeOld(ctx, policy.Provider, rawConfig, current.Value, result); err != nil {
+		finish("failed", "revoke", "new credential stored; old credential revocation failed")
+		return run, fmt.Errorf("revoke old credential: %w", err)
+	}
 	finish("success", "revoke", "old credential revoked")
 	return run, nil
 }

@@ -130,6 +130,8 @@
 
 ### Fixed
 
+- Rotation reports old credential revocation failures, and webhook revoke and rollback accept an empty success response.
+- `clavis init` rejects an unknown explicit project instead of linking a different one.
 - Machine tokens resolve custom roles by ID and fail closed for legacy name-only roles. Recreate legacy custom-role identities to reassign them.
 
 - Tables in a terminal were misaligned: column widths counted the color codes
