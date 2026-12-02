@@ -241,7 +241,25 @@ func New(cfg *config.Config, st *store.Store, logger *slog.Logger, rootKey crypt
 			return authz.Actor{}, false
 		}
 		return actor, true
-	}, s.scopeFor))
+	}, s.scopeFor, func(req *http.Request, actor authz.Actor, d authz.Denial) {
+		orgRef := d.Scope.OrgID
+		if orgRef == "" {
+			// Undeclared routes carry no resolved scope; fall back to the
+			// slug in /api/v1/orgs/{org}/... when the shape matches.
+			if segs := strings.Split(strings.Trim(req.URL.Path, "/"), "/"); len(segs) >= 4 && segs[0] == "api" && segs[2] == "orgs" {
+				orgRef = segs[3]
+			}
+		}
+		s.svc.RecordAuthzDenied(req.Context(), service.AuthzDenial{
+			Actor:       actor,
+			OrgIDOrSlug: orgRef,
+			ProjectID:   d.Scope.ProjectID,
+			Method:      d.Method,
+			Path:        d.Path,
+			Permission:  d.Permission,
+			Reason:      d.Reason,
+		}, metaFrom(req.Context()))
+	}))
 	s.router.Use(s.rateLimit)
 
 	if err := s.registerRoutes(); err != nil {

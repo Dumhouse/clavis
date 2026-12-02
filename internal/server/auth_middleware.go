@@ -93,33 +93,40 @@ func PlainHTTPBaseURL(baseURL string) bool {
 	return host != ""
 }
 
+// authenticate resolves the caller's credential. Bearer-first: an
+// Authorization header, when present, is the only accepted credential — a bad
+// token is a 401 downstream, never a silent fall back to the session cookie.
+// This keeps audit attribution honest (the presented token's identity acts or
+// the request fails) and makes token failures visible. Requests without an
+// Authorization header may still authenticate with the session cookie.
 func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cookie, cookieErr := r.Cookie(s.sessionCookieName())
-		switch {
-		case cookieErr == nil && cookie.Value != "":
+		if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
+			raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+			switch {
+			case strings.HasPrefix(raw, "clv_pat_"):
+				if actor, err := s.svc.AuthenticatePersonalToken(r.Context(), raw, metaFrom(r.Context()).IP); err == nil {
+					r = r.WithContext(authz.WithActor(r.Context(), actor))
+				}
+			case authn.IsClavisToken(raw):
+				if actor, err := s.svc.AuthenticateMachineToken(r.Context(), raw, metaFrom(r.Context()).IP); err == nil {
+					r = r.WithContext(authz.WithActor(r.Context(), actor))
+				}
+			default:
+				if principal, err := s.auth.AuthenticateBearer(r.Context(), raw); err == nil {
+					r = r.WithContext(authn.WithPrincipal(r.Context(), principal))
+				}
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		if cookie, err := r.Cookie(s.sessionCookieName()); err == nil && cookie.Value != "" {
 			principal, authErr := s.auth.Authenticate(r.Context(), cookie.Value)
 			switch {
 			case authErr == nil:
 				r = r.WithContext(authn.WithPrincipal(r.Context(), principal))
 			case !errors.Is(authErr, authn.ErrUnauthenticated):
 				s.logger.Error("session authentication failed", "error", authErr, "request_id", requestID(r.Context()))
-			}
-		default:
-			// CLI and machine clients use bearer tokens.
-			if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer ") {
-				raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-				if strings.HasPrefix(raw, "clv_pat_") {
-					if actor, tokenErr := s.svc.AuthenticatePersonalToken(r.Context(), raw, metaFrom(r.Context()).IP); tokenErr == nil {
-						r = r.WithContext(authz.WithActor(r.Context(), actor))
-					}
-				} else if authn.IsClavisToken(raw) {
-					if actor, tokenErr := s.svc.AuthenticateMachineToken(r.Context(), raw, metaFrom(r.Context()).IP); tokenErr == nil {
-						r = r.WithContext(authz.WithActor(r.Context(), actor))
-					}
-				} else if principal, authErr := s.auth.AuthenticateBearer(r.Context(), raw); authErr == nil {
-					r = r.WithContext(authn.WithPrincipal(r.Context(), principal))
-				}
 			}
 		}
 		next.ServeHTTP(w, r)

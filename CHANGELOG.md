@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Every authorization denial (`403`) is recorded as an `authz.denied` event in
+  the per-org audit hash chain, with actor, requested permission, scope,
+  reason, method, path, and request id — closing the gap where brute-force
+  permission probing left no trace. Recording is best-effort and can never
+  fail the denied request itself.
+
+### Fixed
+
+- A request carrying both a session cookie and an `Authorization: Bearer`
+  header is now served from the bearer credential only. Previously the session
+  won, so an invalid or expired token was silently ignored, audit events were
+  attributed to the wrong actor, and a leaked token could not be detected
+  while its owner had a live session. Invalid bearers now return `401`.
+
 ## v0.4.0 — 2026-12-02
 
 ### Added
