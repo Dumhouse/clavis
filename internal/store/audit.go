@@ -43,6 +43,9 @@ func scanAuditEvent(row rowScanner) (*audit.Event, error) {
 		if err := json.Unmarshal([]byte(details), &ev.Details); err != nil {
 			return nil, fmt.Errorf("store: decode audit details: %w", err)
 		}
+		// Keep the exact stored bytes for chain verification: re-encoding the
+		// typed struct would drop injected keys and hide tampering.
+		ev.SetRawDetails([]byte(details))
 	}
 	ev.CreatedAt, err = parseTime(createdAt)
 	if err != nil {
