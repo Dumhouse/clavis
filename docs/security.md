@@ -69,7 +69,7 @@ A per-project "vault mode" where the project key is wrapped to each member's cli
 - **Passwordless:** passkeys as primary login; email magic links optional.
 - **SSO:** OIDC (Google, Microsoft, Okta, generic) and GitHub OAuth; SAML 2.0 with per-org SP metadata, signed AuthnRequests, replay protection, and optional enforcement that blocks password sign-in for members.
 - **SSO:** OIDC (Google, GitHub, Microsoft, Okta, Keycloak, any generic) and SAML 2.0. **SCIM 2.0** for user/group provisioning. Orgs can enforce SSO-only login.
-- **Sessions:** 256-bit random opaque token in `__Host-` prefixed, `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only the SHA-256 hash is stored. Idle timeout 12h, absolute 7 days (configurable). Sensitive actions (exporting, deleting projects, changing roles) require re-authentication within 10 minutes.
+- **Sessions:** 256-bit random opaque token in `__Host-` prefixed, `HttpOnly`, `Secure`, `SameSite=Strict` cookie; only the SHA-256 hash is stored. Idle timeout 12h, absolute 7 days (configurable). Sensitive actions (exporting, deleting projects, changing roles, **deleting secrets**) require re-authentication within 10 minutes. Machine and agent tokens are exempt from step-up: they are scoped, expiring and audited.
   - *Local development note:* `__Host-` cookies require `Secure`. Chrome and Firefox treat `http://localhost` as secure, Safari does not. In explicit dev mode (`--dev`, localhost only) the server falls back to a non-prefixed cookie and logs a warning.
 - **Brute-force protection:** per-account and per-IP rate limits with exponential backoff; no account enumeration (identical responses and timings).
 
