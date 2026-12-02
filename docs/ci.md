@@ -130,3 +130,19 @@ The exchange is audited and the resulting token is short-lived. See
 - Revoke the token when a pipeline or person no longer needs it.
 - Prefer workload OIDC for cloud pipelines; use static machine tokens only where
   the platform cannot issue an OIDC token.
+
+## Check a token's scope
+
+A valid token can still receive a 403 if its permissions or scope do not match
+the request. Call `GET /api/v1/auth/token-info` with that token to see its
+organization and project slugs, environment and path constraints, permissions
+per binding, and expiry. A permission listed in one binding does not apply to
+another binding's scope. Resource policies still apply.
+
+```sh
+curl -fsS -H "Authorization: Bearer ${CLAVIS_TOKEN}" \
+  https://clavis.example.com/api/v1/auth/token-info
+```
+
+Creating or rotating a machine or agent token also returns a `usage` object
+with the scope and expiry. Keep the token itself in your CI secret store.

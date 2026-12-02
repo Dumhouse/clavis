@@ -459,6 +459,9 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 			Permissions: bindingPermissions,
 		}},
 	}
+	if record.ExpiresAt != nil {
+		actor.Bindings[0].ExpiresAt = *record.ExpiresAt
+	}
 	if err := s.Store.TouchAccessToken(ctx, record.ID, ip); err != nil {
 		s.Logger.Warn("touch access token failed", "token_id", record.ID, "error", err)
 	}

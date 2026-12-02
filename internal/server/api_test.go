@@ -5224,6 +5224,173 @@ func TestLeaveOrganization(t *testing.T) {
 	}
 }
 
+func TestTokenIntrospectionAndScopeHints(t *testing.T) {
+	f := newFixture(t)
+	owner, _ := f.setup(t)
+
+	created := owner.request(http.MethodPost, "/api/v1/orgs/acme/identities", map[string]any{
+		"name": "ci-bot", "type": "machine", "role": "Developer",
+		"project": "web-app", "environment": "dev",
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create identity = %d body=%s", created.Code, created.Body)
+	}
+	mint := decode[struct {
+		Token string `json:"token"`
+		Usage struct {
+			Server      string     `json:"server"`
+			Org         string     `json:"org"`
+			Project     string     `json:"project"`
+			Environment string     `json:"environment"`
+			Role        string     `json:"role"`
+			Introspect  string     `json:"introspect"`
+			AuthHeader  string     `json:"auth_header"`
+			ExpiresAt   *time.Time `json:"expires_at"`
+		} `json:"usage"`
+	}](t, created)
+	if mint.Token == "" {
+		t.Fatal("mint returned no token")
+	}
+	// Usage card: the holder must learn org/project/env/role at mint time,
+	// because the token itself is opaque and a wrong org slug is invisible.
+	if mint.Usage.Org != "acme" || mint.Usage.Project != "web-app" || mint.Usage.Environment != "dev" || mint.Usage.Role != "Developer" {
+		t.Fatalf("usage card = %+v", mint.Usage)
+	}
+	if mint.Usage.Introspect == "" || mint.Usage.AuthHeader == "" {
+		t.Fatalf("usage card missing how-to fields: %+v", mint.Usage)
+	}
+
+	getWithToken := func(path, token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(rec, req)
+		return rec
+	}
+
+	get := func(path string) *httptest.ResponseRecorder { return getWithToken(path, mint.Token) }
+	if created.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("mint response is cacheable")
+	}
+
+	// Introspection answers who the token is and what it can reach.
+	info := get("/api/v1/auth/token-info")
+	if info.Code != http.StatusOK {
+		t.Fatalf("token-info = %d body=%s", info.Code, info.Body)
+	}
+	body := decode[struct {
+		SubjectKind string    `json:"subject_kind"`
+		Org         string    `json:"org"`
+		Name        string    `json:"name"`
+		ExpiresAt   time.Time `json:"expires_at"`
+		Bindings    []struct {
+			Role        string    `json:"role"`
+			Org         string    `json:"org"`
+			Project     string    `json:"project"`
+			Environment string    `json:"environment"`
+			ExpiresAt   time.Time `json:"expires_at"`
+			Permissions []string  `json:"permissions"`
+		} `json:"bindings"`
+		Permissions []string `json:"permissions"`
+		Hint        string   `json:"hint"`
+	}](t, info)
+	if body.SubjectKind != "machine" || body.Org != "acme" || body.Name != "ci-bot" {
+		t.Fatalf("token-info subject = %+v", body)
+	}
+	if len(body.Bindings) != 1 || body.Bindings[0].Project != "web-app" || body.Bindings[0].Environment != "dev" || body.Bindings[0].Role != "Developer" {
+		t.Fatalf("token-info bindings = %+v", body.Bindings)
+	}
+	if len(body.Permissions) == 0 || body.Hint == "" {
+		t.Fatalf("token-info permissions/hint = %+v", body)
+	}
+
+	if mint.Usage.ExpiresAt == nil || !body.ExpiresAt.Equal(*mint.Usage.ExpiresAt) ||
+		!body.Bindings[0].ExpiresAt.Equal(*mint.Usage.ExpiresAt) || len(body.Bindings[0].Permissions) == 0 {
+		t.Fatalf("token-info expiry or scoped permissions = %+v", body)
+	}
+	if info.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("token-info response is cacheable")
+	}
+	pat := owner.request(http.MethodPost, "/api/v1/orgs/acme/tokens", map[string]any{
+		"project": "web-app", "environment": "dev",
+		"permissions": []string{"secrets:read-names"}, "expires_in_days": 1,
+	})
+	if pat.Code != http.StatusCreated {
+		t.Fatalf("create personal token = %d body=%s", pat.Code, pat.Body)
+	}
+	patToken := decode[struct {
+		Token string `json:"token"`
+	}](t, pat).Token
+	patInfo := getWithToken("/api/v1/auth/token-info", patToken)
+	if patInfo.Code != http.StatusOK {
+		t.Fatalf("personal token info = %d body=%s", patInfo.Code, patInfo.Body)
+	}
+	patBody := decode[struct {
+		Org         string    `json:"org"`
+		ExpiresAt   time.Time `json:"expires_at"`
+		Permissions []string  `json:"permissions"`
+	}](t, patInfo)
+	if patBody.Org != "acme" || patBody.ExpiresAt.IsZero() || len(patBody.Permissions) != 1 || patBody.Permissions[0] != "secrets:read-names" {
+		t.Fatalf("personal token info = %+v", patBody)
+	}
+
+	// Session-only endpoints explain that a bearer token is being used,
+	// instead of a bare 401 that looks like an invalid token.
+	if me := get("/api/v1/auth/me"); me.Code != http.StatusUnauthorized || !strings.Contains(me.Body.String(), "bearer_token_no_session") {
+		t.Fatalf("me with token = %d body=%s", me.Code, me.Body)
+	}
+
+	// The same organization-scoped error is returned for missing and
+	// inaccessible projects. The response never prints internal scope IDs.
+	const projectBase = "/api/v1/orgs/acme/projects/"
+	unavailable := get(projectBase + "does-not-exist/environments/dev/secrets")
+	denied := get(projectBase + "web-app/environments/staging/secrets")
+	if unavailable.Code != http.StatusForbidden || denied.Code != http.StatusForbidden {
+		t.Fatalf("out-of-scope requests returned %d and %d", unavailable.Code, denied.Code)
+	}
+	type failure struct {
+		Detail string `json:"detail"`
+	}
+	if a, b := decode[failure](t, unavailable), decode[failure](t, denied); a != b || !strings.Contains(a.Detail, "token-info") {
+		t.Fatalf("cross-scope denials differ: %q and %q", a.Detail, b.Detail)
+	}
+
+	// A wrong org slug in the URL is the classic silent failure; the 403 now
+	// points at the org actually requested and at token introspection.
+	if wrong := get("/api/v1/orgs/nope/projects/web-app/environments/dev/secrets"); wrong.Code != http.StatusForbidden ||
+		!strings.Contains(wrong.Body.String(), "nope") || !strings.Contains(wrong.Body.String(), "token-info") {
+		t.Fatalf("wrong-org denial = %d body=%s", wrong.Code, wrong.Body)
+	}
+
+	// In-scope request still works after all of the above.
+	if ok := get("/api/v1/orgs/acme/projects/web-app/environments/dev/secrets"); ok.Code != http.StatusOK {
+		t.Fatalf("in-scope read = %d body=%s", ok.Code, ok.Body)
+	}
+
+	// Introspection also works for a signed-in session: it reports the user's
+	// own effective bindings (org-level Owner role here).
+	if me := owner.request(http.MethodGet, "/api/v1/auth/token-info", nil); me.Code != http.StatusOK {
+		t.Fatalf("token-info with session = %d body=%s", me.Code, me.Body)
+	} else if sessionBody := decode[struct {
+		SubjectKind string `json:"subject_kind"`
+		Org         string `json:"org"`
+	}](t, me); sessionBody.SubjectKind != "user" || sessionBody.Org != "acme" {
+		t.Fatalf("token-info session body = %+v", sessionBody)
+	}
+	// Without any auth the middleware answers 401 before the handler runs.
+	rawReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/token-info", nil)
+	rec := httptest.NewRecorder()
+	f.srv.Handler().ServeHTTP(rec, rawReq)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("token-info unauthenticated = %d body=%s", rec.Code, rec.Body)
+	}
+
+	// User sessions keep using /auth/me unchanged.
+	if me := owner.request(http.MethodGet, "/api/v1/auth/me", nil); me.Code != http.StatusOK {
+		t.Fatalf("session me = %d body=%s", me.Code, me.Body)
+	}
+}
+
 func TestScheduledAuditCheckpoints(t *testing.T) {
 	f := newFixture(t)
 	owner, _ := f.setup(t)

@@ -191,6 +191,9 @@ func (s *Service) AuthenticatePersonalToken(ctx context.Context, raw, ip string)
 			Scope: authz.Scope{OrgID: record.OrgID, ProjectID: scopes.ProjectID, Environment: scopes.Environment},
 		}},
 	}
+	if record.ExpiresAt != nil {
+		actor.Bindings[0].ExpiresAt = *record.ExpiresAt
+	}
 	if err := s.Store.TouchAccessToken(ctx, record.ID, ip); err != nil {
 		s.Logger.Warn("touch personal token failed", "token_id", record.ID, "error", err)
 	}

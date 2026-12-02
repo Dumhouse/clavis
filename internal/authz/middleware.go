@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -73,28 +74,36 @@ func (r *Registry) Middleware(engine *Engine, resolve ActorResolver, scopeFor Sc
 			}
 
 			params := PathParams(route.Pattern, req.URL.Path)
+			deny := func() {
+				p := problem.Forbidden(scopeDenial(params["org"]))
+				p.RequestID = middleware.GetReqID(req.Context())
+				problem.Write(w, p)
+			}
 			scope := Scope{OrgID: params["org"], ProjectID: params["project"], Environment: params["env"]}
 			if scopeFor != nil {
 				resolved, ok := scopeFor(req, route)
 				if !ok {
-					p := problem.Forbidden("You do not have access to this resource.")
-					p.RequestID = middleware.GetReqID(req.Context())
-					problem.Write(w, p)
+					deny()
 					return
 				}
 				scope = resolved
 			}
-			decision := engine.Authorize(actor, route.Permission, scope, time.Now())
-			if !decision.Allowed {
-				p := problem.Forbidden("You do not have permission to perform this action.")
-				p.Code = "forbidden"
-				p.RequestID = middleware.GetReqID(req.Context())
-				problem.Write(w, p)
+			if !engine.Authorize(actor, route.Permission, scope, time.Now()).Allowed {
+				deny()
 				return
 			}
 			next.ServeHTTP(w, req)
 		})
 	}
+}
+
+// Use the same response for missing resources and denied permissions. A caller
+// can inspect its own bindings without learning whether another scope exists.
+func scopeDenial(org string) string {
+	if org == "" {
+		return "You do not have permission to perform this action."
+	}
+	return fmt.Sprintf("You do not have access to the requested resource in organization %q. Use GET /api/v1/auth/token-info to check your scope.", org)
 }
 
 // IsAPIPath reports whether p belongs to the versioned API surface.
