@@ -410,7 +410,8 @@ func TestSetupLoginAndSecretsFlow(t *testing.T) {
 			c.csrf = cookie.Value
 		}
 	}
-	deleted := c.request(http.MethodDelete, base+"/STRIPE_SECRET_KEY", nil)
+	deleted := c.requestHeaders(http.MethodDelete, base+"/STRIPE_SECRET_KEY", nil,
+		map[string]string{"X-Clavis-Reauth": c.reauth("correct horse battery staple")})
 	if deleted.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d body=%s", deleted.Code, deleted.Body)
 	}
@@ -910,7 +911,8 @@ func TestEnvironmentSnapshots(t *testing.T) {
 	if rec := owner.request(http.MethodPut, dev+"/ALPHA", map[string]any{"value": "changed"}); rec.Code != http.StatusOK {
 		t.Fatalf("update = %d", rec.Code)
 	}
-	if rec := owner.request(http.MethodDelete, dev+"/BETA", nil); rec.Code != http.StatusNoContent {
+	if rec := owner.requestHeaders(http.MethodDelete, dev+"/BETA", nil,
+		map[string]string{"X-Clavis-Reauth": owner.reauth("correct horse battery staple")}); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d", rec.Code)
 	}
 

@@ -9,6 +9,10 @@
   reason, method, path, and request id — closing the gap where brute-force
   permission probing left no trace. Recording is best-effort and can never
   fail the denied request itself.
+- Identity token minting accepts a lifetime: `expires_in_days` (clamped to
+  [1, 365]; agent tokens [1, 7]) or `ttl_seconds` (rounded up to whole days)
+  on `POST /orgs/{org}/identities/{id}/tokens`. Empty body keeps the
+  previous 90-day default.
 
 ### Fixed
 
@@ -23,6 +27,17 @@
   schema does not know — used to pass `GET /audit-events/verify` with
   `chain_valid: true`; such edits now break the hash and are reported as a
   corrupt chain at the exact sequence number.
+- The previously silent-ignored lifetime spellings (`ttl`, `expires_at`) on
+  token minting are rejected with `422 validation_failed` instead of being
+  dropped — a request that asks for a TTL can no longer silently receive a
+  90-day token.
+- Creating an agent identity with an explicit non-`Agent` role returns `422`
+  explaining that agent identities always use the built-in Agent role;
+  previously the requested role was silently discarded.
+- Deleting a secret now requires step-up re-authentication for human
+  sessions (`403 reauth_required` + `X-Clavis-Reauth` on retry), matching
+  mint/rotate/revoke of identities. The web UI and CLI prompt for the
+  password; machine and agent tokens are unaffected.
 
 ## v0.4.0 — 2026-12-02
 

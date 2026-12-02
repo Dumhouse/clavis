@@ -318,7 +318,27 @@ func newSecretsRemoveCommand(opts *Options) *cobra.Command {
 					return nil
 				}
 			}
-			if err := c.Delete(cmd.Context(), secretPath(resolved, args[0])); err != nil {
+			path := secretPath(resolved, args[0])
+			err = c.Delete(cmd.Context(), path)
+			var prob *problem.Problem
+			if errors.As(err, &prob) && prob.Code == "reauth_required" {
+				// Deleting a secret is a sensitive action: confirm with the
+				// account password, then retry with the step-up token.
+				password, perr := promptSecret("Password to confirm deletion: ")
+				if perr != nil {
+					return perr
+				}
+				var reauth struct {
+					ReauthToken string `json:"reauth_token"`
+				}
+				if err := c.Post(cmd.Context(), "/api/v1/auth/reauthenticate",
+					map[string]string{"password": password}, &reauth); err != nil {
+					return fmt.Errorf("password confirmation failed: %w", err)
+				}
+				err = c.DeleteWithHeaders(cmd.Context(), path,
+					map[string]string{"X-Clavis-Reauth": reauth.ReauthToken})
+			}
+			if err != nil {
 				return err
 			}
 			out.Success("Deleted %s", args[0])

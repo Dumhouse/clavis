@@ -3869,6 +3869,22 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        RotateTokenBody: {
+            /** @description Not supported; use expires_in_days or ttl_seconds */
+            expires_at?: unknown;
+            /**
+             * Format: int64
+             * @description Token lifetime in days; clamped to [1,365] (agent tokens [1,7])
+             */
+            expires_in_days?: number;
+            /** @description Not supported; use expires_in_days or ttl_seconds */
+            ttl?: unknown;
+            /**
+             * Format: int64
+             * @description Token lifetime in seconds; rounded up to whole days
+             */
+            ttl_seconds?: number;
+        };
         RotationEnabledInputBody: {
             enabled: boolean;
         };
@@ -6648,7 +6664,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RotateTokenBody"];
+            };
+        };
         responses: {
             /** @description Created */
             201: {
@@ -8631,7 +8651,9 @@ export interface operations {
     "delete-secret": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Clavis-Reauth"?: string;
+            };
             path: {
                 org: string;
                 project: string;

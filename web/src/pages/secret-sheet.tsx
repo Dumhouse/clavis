@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { ensureReauth } from '@/lib/reauth'
 import {
   Check,
   Copy,
@@ -403,9 +404,10 @@ function EnvPanel({
     )
       return
     setBusy(true)
+    const reauthToken = await ensureReauth()
     const result = await api.DELETE(
       '/api/v1/orgs/{org}/projects/{project}/environments/{env}/secrets/{key}',
-      { params: { path } },
+      { params: { path }, headers: { 'X-Clavis-Reauth': reauthToken } },
     )
     setBusy(false)
     if (result.error) {
