@@ -154,6 +154,9 @@ func (s *Server) apiError(ctx context.Context, err error) error {
 		return withRequestID(ctx, problem.NotFound("The requested resource does not exist."))
 	case errors.Is(err, service.ErrPrecondition):
 		return withRequestID(ctx, problem.New(http.StatusPreconditionFailed, "precondition_failed", "Precondition failed", "Someone changed this environment. Refresh and try again."))
+	case errors.Is(err, service.ErrStaleWrite):
+		return withRequestID(ctx, problem.New(http.StatusConflict, "stale_write", "Concurrent write",
+			"This secret changed while your write was in progress. Re-read it and retry."))
 	case errors.Is(err, service.ErrConflict):
 		return withRequestID(ctx, problem.New(http.StatusConflict, "conflict", "Conflict", "That name is already in use."))
 	case errors.Is(err, authn.ErrInvalidCredentials):

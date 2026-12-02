@@ -36,6 +36,9 @@ var (
 	ErrNotFound = errors.New("service: not found")
 	// ErrConflict is returned for duplicate slugs, keys, or emails.
 	ErrConflict = errors.New("service: conflict")
+	// ErrStaleWrite reports a lost race between two writes of the same
+	// secret; the client should retry on the freshly stored version.
+	ErrStaleWrite = errors.New("service: stale write")
 	// ErrProtected is returned when a non-admin writes to a protected env.
 	ErrProtected = errors.New("service: protected environment")
 	// ErrCLIBlocked is returned when an org blocks CLI writes to production.
