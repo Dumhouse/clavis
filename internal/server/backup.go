@@ -36,14 +36,13 @@ func (s *Server) runScheduledBackup(ctx context.Context) {
 		return
 	}
 
-	temp, err := os.CreateTemp("", "clavis-scheduled-backup-*")
+	tempDir, err := os.MkdirTemp("", "clavis-scheduled-backup-*")
 	if err != nil {
-		s.logger.Error("scheduled backup: temp file", "error", err)
+		s.logger.Error("scheduled backup: temp directory", "error", err)
 		return
 	}
-	tempPath := temp.Name()
-	_ = temp.Close()
-	defer func() { _ = os.Remove(tempPath) }()
+	defer func() { _ = os.RemoveAll(tempDir) }()
+	tempPath := filepath.Join(tempDir, "snapshot")
 
 	if s.cfg.Database.Driver == "postgres" {
 		if err := backup.SnapshotPostgres(ctx, s.cfg.Database.DSN, tempPath); err != nil {
@@ -61,13 +60,14 @@ func (s *Server) runScheduledBackup(ctx context.Context) {
 		return
 	}
 	encrypted, err := backup.Encrypt(s.rootKey[:], plaintext)
+	clear(plaintext)
 	if err != nil {
 		s.logger.Error("scheduled backup: encrypt", "error", err)
 		return
 	}
 
 	dest := filepath.Join(dir, backup.FileName(time.Now().UTC()))
-	if err := os.WriteFile(dest, encrypted, 0o600); err != nil { //nolint:gosec // G703: backup directory is operator configuration
+	if err := writeScheduledBackup(dest, encrypted); err != nil {
 		s.logger.Error("scheduled backup: write", "path", dest, "error", err)
 		return
 	}
@@ -78,4 +78,22 @@ func (s *Server) runScheduledBackup(ctx context.Context) {
 	s.logger.Info("scheduled backup written",
 		"path", dest, "bytes", len(encrypted), "pruned", len(removed),
 		"keep", s.cfg.Backup.Keep)
+}
+
+func writeScheduledBackup(dest string, data []byte) error {
+	file, err := os.CreateTemp(filepath.Dir(dest), ".clavis-backup-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
+	if _, err := file.Write(data); err != nil {
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), dest)
 }

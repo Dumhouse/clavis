@@ -71,6 +71,8 @@ func NewRootCommandWithOptions(opts *Options) *cobra.Command {
 	root.AddCommand(newEnvCommand(opts))
 	root.AddCommand(newRunCommand(opts))
 	root.AddCommand(newExportCommand(opts))
+	root.AddCommand(newPortableBackupCommand(opts))
+	root.AddCommand(newPortableRestoreCommand(opts))
 	root.AddCommand(newImportCommand(opts))
 	root.AddCommand(newCheckCommand(opts))
 	root.AddCommand(newPromoteCommand(opts))

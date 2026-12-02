@@ -47,6 +47,11 @@ backup:
   interval: 24h
   keep: 7
 
+audit:
+  checkpoint_interval: 24h
+  # Optional. Mount a separate, existing directory for independent retention.
+  # checkpoint_dir: "/mnt/audit-checkpoints"
+
 log:
   level: info
   format: json

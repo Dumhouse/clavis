@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"io"
 	"net/url"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/dumhouse/clavis/internal/audit"
 	"github.com/dumhouse/clavis/internal/authn"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/crypto"
@@ -32,6 +35,7 @@ func newAdminCommand(opts *Options) *cobra.Command {
 	cmd.AddCommand(newAdminResetPasswordCommand(opts))
 	cmd.AddCommand(newAdminTLSInfoCommand(opts))
 	cmd.AddCommand(newAdminBackupCommand(opts))
+	cmd.AddCommand(newAdminBackupUICommand())
 	cmd.AddCommand(newAdminRestoreCommand(opts))
 	cmd.AddCommand(newAdminBackupVerifyCommand(opts))
 	cmd.AddCommand(newAdminShamirCommand(opts))
@@ -229,6 +233,33 @@ func rotateRootKey(ctx context.Context, out *Output, cfg *config.Config, path st
 		})
 	}
 
+	oldSigningKey, err := crypto.DeriveAuditSigningKey(oldKey)
+	if err != nil {
+		return err
+	}
+	newSigningKey, err := crypto.DeriveAuditSigningKey(newKey)
+	if err != nil {
+		return err
+	}
+	defer clear(oldSigningKey)
+	defer clear(newSigningKey)
+	var checkpoints []audit.Checkpoint
+	for _, org := range orgs {
+		orgCheckpoints, err := st.ListAuditCheckpoints(ctx, org.ID)
+		if err != nil {
+			return err
+		}
+		for _, cp := range orgCheckpoints {
+			if !bytes.Equal(cp.PublicKey, oldSigningKey.Public().(ed25519.PublicKey)) || audit.VerifyCheckpoint(&cp) != nil {
+				return fmt.Errorf("cannot rotate untrusted audit checkpoint %s", cp.ID)
+			}
+			if err := audit.SignCheckpoint(newSigningKey, &cp); err != nil {
+				return err
+			}
+			checkpoints = append(checkpoints, cp)
+		}
+	}
+
 	backup := path + ".bak-" + time.Now().UTC().Format("20060102T150405Z")
 	if err := copyFile(path, backup); err != nil {
 		return err
@@ -236,7 +267,7 @@ func rotateRootKey(ctx context.Context, out *Output, cfg *config.Config, path st
 	if err := provider.Save(ctx, newKey); err != nil {
 		return err
 	}
-	if err := st.ApplyRootKeyRotation(ctx, orgUpdates, userUpdates); err != nil {
+	if err := st.ApplyRootKeyRotation(ctx, orgUpdates, userUpdates, checkpoints); err != nil {
 		// Put the old key back so the untouched database remains usable.
 		_ = copyFile(backup, path)
 		return err

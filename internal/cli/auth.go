@@ -298,6 +298,9 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 	if err := c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(orgSlug)+"/projects", &projectList); err != nil {
 		return err
 	}
+	if selected := firstNonEmpty(opts.Project, os.Getenv("CLAVIS_PROJECT")); selected != "" && indexBySlug(selected, projectSlugs(projectList.Projects)) < 0 {
+		return fmt.Errorf("project %q was not found in organization %q", selected, orgSlug)
+	}
 	if len(projectList.Projects) == 0 {
 		name := projectName
 		if name == "" {

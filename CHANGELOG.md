@@ -4,6 +4,10 @@
 
 ### Added
 
+- Clavis signs audit checkpoints automatically and can export them to separate storage. Verification rejects untrusted signing keys.
+- Create and restore encrypted portable secret archives in the web app or CLI. Instance operators can use a local browser interface for full database backups.
+- MCP supports opt-in Linux isolation for secret-bearing commands and scoped schema access for agent sessions.
+
 - Fly.io app secrets can be synced with `clavis syncs create --provider
   flyio --flyio-app <app>` through the Machines API, with drift checks on
   secret names and reusable platform tokens. Running Machines keep the values
@@ -126,6 +130,10 @@
   (`scripts/demo/`).
 
 ### Fixed
+
+- Rotation reports old credential revocation failures, and webhook revoke and rollback accept an empty success response.
+- `clavis init` rejects an unknown explicit project instead of linking a different one.
+- Machine tokens resolve custom roles by ID and fail closed for legacy name-only roles. Recreate legacy custom-role identities to reassign them.
 
 - Tables in a terminal were misaligned: column widths counted the color codes
   of the bold header. Widths are now measured without them.

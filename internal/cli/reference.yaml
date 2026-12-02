@@ -22,6 +22,10 @@ groups:
     title: "Secrets"
     description: "Read, write, generate, version, roll back and override secrets."
     commands: [secrets]
+  - id: backups
+    title: "Backups"
+    description: "Save encrypted archives and restore project secrets."
+    commands: [backup, restore]
   - id: import
     title: "Import and scan"
     description: "Bring existing `.env` files and other secret managers in, and find secrets that leaked into code."
@@ -320,6 +324,25 @@ commands:
       - run: "clavis shell"
       - run: "clavis shell --env staging"
     related: [run]
+
+  backup:
+    description: "Archive secrets from a project or from all environments where your login can read values. Keep the recovery key separate."
+    examples:
+      - run: "clavis backup --key-file recovery.key --out project.clvportable"
+      - run: "clavis backup --all --key-file recovery.key --out all.clvportable"
+    related: [restore, admin backup]
+
+  "backup keygen":
+    description: "Write a randomly generated 256-bit recovery key to a new private file."
+    examples:
+      - run: "clavis backup keygen --out recovery.key"
+
+  restore:
+    description: "Preview a portable archive or use --yes to restore listed secrets as new versions. Other secrets stay in place."
+    examples:
+      - run: "clavis restore project.clvportable --key-file recovery.key"
+      - run: "clavis restore project.clvportable --key-file recovery.key --yes"
+    related: [backup, admin restore]
 
   export:
     description: |-
@@ -1372,8 +1395,14 @@ commands:
           docker cp clavis:/data/backup.enc ./
     related: [admin restore]
 
+  "admin backup-ui":
+    description: "Open the local browser interface for full database backup and verification. Use --allow-restore on the recovery host to enable offline restore."
+    examples:
+      - run: "clavis admin backup-ui --config /etc/clavis/clavis.yaml"
+    related: [admin backup, admin restore]
+
   "admin restore":
-    description: "Restore an encrypted backup while the server is stopped. The previous SQLite database is kept with a timestamp suffix."
+    description: "Restore an encrypted backup while the server is stopped. The previous SQLite database is retained. PostgreSQL requires an empty destination database."
     examples:
       - run: "clavis admin restore clavis-backup.enc --yes"
     related: [admin backup]
@@ -1416,7 +1445,7 @@ commands:
     related: [audit]
 
   "admin audit verify":
-    description: "Recompute the audit hash chain and check signed checkpoints. Any edited or deleted event breaks the chain."
+    description: "Recompute the audit hash chain and check signed checkpoints against the instance key. Detecting removal of the chain tail or checkpoints requires an independently retained checkpoint."
     examples:
       - run: "clavis admin audit verify"
 

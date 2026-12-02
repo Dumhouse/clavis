@@ -66,6 +66,15 @@ Project, org and environment come from `.clavis.yaml` in the repo (or
 `CLAVIS_ORG`, `CLAVIS_PROJECT`, `CLAVIS_ENV`). `CLAVIS_AGENT` can replace the
 `--agent` flag.
 
+On Linux, add `--sandbox` to isolate secret-bearing child commands using
+[bubblewrap](https://github.com/containers/bubblewrap). This mode requires
+`/usr/bin/bwrap` and working user namespaces. Commands have no host network,
+run in disposable scratch space without the project directory, and return no
+stdout or stderr. Only the installed system tools and required runtime paths
+are mounted read-only. This mode is intended for commands that can work offline
+without accessing the checkout. Use trusted commands even in this mode since
+exit status and timing are still visible.
+
 ### Claude Code
 
 ```sh
@@ -149,7 +158,11 @@ the same way. Restart the client after changing the configuration.
   argument-level policy. Prefer exact commands and short-lived tokens.
 - **Agents are not sandboxed by Clavis.** Clavis controls which Clavis values a
   command can receive; it does not restrict filesystem, network, or process
-  access. Use your agent's sandbox for that.
+  access. Run the MCP server and its child commands in an OS-enforced sandbox
+  with fail-closed outbound network restrictions and an isolated, disposable
+  writable filesystem. Account for all network paths and allow only the Clavis
+  connection needed by the MCP server; an allowed command inherits that
+  access unless it is isolated separately. Keep the command allowlist narrow.
 - **Development and preview are still real environments.** They may contain
   shared staging credentials. Put high-value credentials behind dynamic,
   short-lived issuance and keep production out of agent scope.

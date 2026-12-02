@@ -16,8 +16,8 @@ func TestMCPTools(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.URL.Path == "/api/v1/orgs/acme/projects/web-app/schema":
-			_ = json.NewEncoder(w).Encode(map[string]any{"schema": []map[string]any{
+		case r.URL.Path == "/api/v1/orgs/acme/projects/web-app/environments/dev/schema":
+			_ = json.NewEncoder(w).Encode(map[string]any{"environment_type": "development", "schema": []map[string]any{
 				{"key": "AGENT_KEY", "type": "string", "kind": "variable", "required": map[string]bool{"production": true}},
 			}})
 		case r.URL.Path == "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets":

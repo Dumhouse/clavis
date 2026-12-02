@@ -161,6 +161,8 @@ func (s *Server) registerAuditRoutes() error {
 }
 
 type checkpointBody struct {
+	OrgID     string    `json:"org_id"`
+	Signature string    `json:"signature"`
 	ID        string    `json:"id"`
 	Seq       int64     `json:"seq"`
 	EventHash string    `json:"event_hash"`
@@ -190,7 +192,7 @@ type auditVerifyOutput struct {
 
 func checkpointBodyFrom(checkpoint *audit.Checkpoint) checkpointBody {
 	return checkpointBody{
-		ID: checkpoint.ID, Seq: checkpoint.Seq, EventHash: checkpoint.EventHash,
+		ID: checkpoint.ID, OrgID: checkpoint.OrgID, Signature: base64.StdEncoding.EncodeToString(checkpoint.Signature), Seq: checkpoint.Seq, EventHash: checkpoint.EventHash,
 		PublicKey: base64.StdEncoding.EncodeToString(checkpoint.PublicKey),
 		CreatedAt: checkpoint.CreatedAt,
 	}

@@ -19,7 +19,7 @@ clavis admin restore FILE [flags]
 
 </div>
 
-Restore an encrypted backup while the server is stopped. The previous SQLite database is kept with a timestamp suffix.
+Restore an encrypted backup while the server is stopped. The previous SQLite database is retained. PostgreSQL requires an empty destination database.
 
 ## Examples
 

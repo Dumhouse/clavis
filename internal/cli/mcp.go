@@ -63,6 +63,7 @@ type mcpServer struct {
 	client   *client.Client      // static agent token (legacy, headless use)
 	session  *agentSessionSource // delegated session started with the person's login
 	encoder  *json.Encoder
+	sandbox  bool
 }
 
 // api returns the client for the current agent credential.
@@ -75,6 +76,7 @@ func (s *mcpServer) api(ctx context.Context) (*client.Client, error) {
 
 func newMCPCommand(opts *Options) *cobra.Command {
 	var agent string
+	var sandbox bool
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Run a Model Context Protocol server over stdio",
@@ -93,7 +95,7 @@ func newMCPCommand(opts *Options) *cobra.Command {
 				return err
 			}
 			agent = firstNonEmpty(agent, os.Getenv("CLAVIS_AGENT"))
-			server := &mcpServer{opts: opts, resolved: resolved, encoder: json.NewEncoder(os.Stdout)}
+			server := &mcpServer{opts: opts, resolved: resolved, encoder: json.NewEncoder(os.Stdout), sandbox: sandbox}
 			stderr := cmd.ErrOrStderr()
 			switch {
 			case agent != "":
@@ -123,6 +125,7 @@ func newMCPCommand(opts *Options) *cobra.Command {
 			return server.serve(cmd.Context(), os.Stdin)
 		},
 	}
+	cmd.Flags().BoolVar(&sandbox, "sandbox", false, "run secret-bearing commands in a Linux bubblewrap sandbox and suppress output")
 	cmd.Flags().StringVar(&agent, "agent", "", "agent identity name; starts an in-memory session with your login (env CLAVIS_AGENT)")
 	return cmd
 }
@@ -251,13 +254,18 @@ func (s *mcpServer) callTool(ctx context.Context, name string, raw json.RawMessa
 	}
 }
 
+type mcpEnvironmentSchema struct {
+	schemaResponse
+	EnvironmentType string `json:"environment_type"`
+}
+
 func (s *mcpServer) listSecrets(ctx context.Context) (*toolResult, error) {
-	var schema schemaResponse
+	var schema mcpEnvironmentSchema
 	c, err := s.api(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Get(ctx, schemaBase(s.resolved), &schema); err != nil {
+	if err := c.Get(ctx, strings.TrimSuffix(secretsBase(s.resolved), "/secrets")+"/schema", &schema); err != nil {
 		return nil, err
 	}
 	var secrets secretsListResponse
@@ -307,25 +315,15 @@ func (s *mcpServer) checkEnv(ctx context.Context, raw json.RawMessage) (*toolRes
 	if args.Environment != "" {
 		resolved.Env = args.Environment
 	}
-	var schema schemaResponse
+	var schema mcpEnvironmentSchema
 	c, err := s.api(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Get(ctx, schemaBase(&resolved), &schema); err != nil {
+	if err := c.Get(ctx, strings.TrimSuffix(secretsBase(&resolved), "/secrets")+"/schema", &schema); err != nil {
 		return nil, err
 	}
-	var project projectDetail
-	if err := c.Get(ctx, projectBase(&resolved), &project); err != nil {
-		return nil, err
-	}
-	envType := ""
-	for _, env := range project.Environments {
-		if env.Slug == resolved.Env {
-			envType = env.Type
-			break
-		}
-	}
+	envType := schema.EnvironmentType
 	var secrets secretsListResponse
 	if err := c.Get(ctx, secretsBase(&resolved), &secrets); err != nil {
 		return nil, err
@@ -372,6 +370,11 @@ func (s *mcpServer) runWithSecrets(ctx context.Context, raw json.RawMessage) (*t
 	if strings.TrimSpace(args.Command) == "" {
 		return nil, errors.New("command is required")
 	}
+	if s.sandbox {
+		if err := checkMCPCommandSandbox(); err != nil {
+			return nil, err
+		}
+	}
 	timeout := args.TimeoutSeconds
 	if timeout <= 0 {
 		timeout = 120
@@ -396,14 +399,25 @@ func (s *mcpServer) runWithSecrets(ctx context.Context, raw json.RawMessage) (*t
 	defer cleanup()
 	childCtx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
-	child := exec.CommandContext(childCtx, args.Command, args.Args...) //nolint:gosec // G204: the MCP agent command is checked against its allowlist before this point
-	child.Env = append(os.Environ(), entries...)
-	child.Stdin = nil
-	output, err := child.CombinedOutput()
-	if len(output) > 1<<20 {
-		output = output[:1<<20]
+	var output []byte
+	if s.sandbox {
+		err = runSandboxedMCPCommand(childCtx, args.Command, args.Args, entries)
+	} else {
+		child := exec.CommandContext(childCtx, args.Command, args.Args...) //nolint:gosec // G204: checked against the server-side allowlist
+		for _, entry := range os.Environ() {
+			name, _, _ := strings.Cut(entry, "=")
+			if !strings.EqualFold(name, "CLAVIS_TOKEN") {
+				child.Env = append(child.Env, entry)
+			}
+		}
+		child.Env = append(child.Env, entries...)
+		output, err = child.CombinedOutput()
+		if len(output) > 1<<20 {
+			output = output[:1<<20]
+		}
 	}
 	masked := newMasker(values).mask(output)
+
 	exitCode := 0
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -421,6 +435,9 @@ func (s *mcpServer) runWithSecrets(ctx context.Context, raw json.RawMessage) (*t
 		"output":    string(masked),
 		"masked":    true,
 	})
+	if err != nil {
+		return nil, err
+	}
 	if exitCode != 0 {
 		result.IsError = true
 	}

@@ -16,8 +16,10 @@ import (
 
 // EnvSecretChange is one change addressed to an environment slug.
 type EnvSecretChange struct {
-	Environment string
-	Input       SecretInput
+	Environment     string
+	Input           SecretInput
+	archiveFolderID *string
+	fromArchive     bool
 }
 
 // EnvSecretDelete is one delete addressed to an environment slug.
@@ -42,6 +44,10 @@ func (s *Service) BatchProjectSecrets(ctx context.Context, actor authz.Actor, or
 	if err != nil {
 		return nil, err
 	}
+	return s.batchProjectSecrets(ctx, actor, org, project, ifMatch, changes, deletes, message, meta)
+}
+
+func (s *Service) batchProjectSecrets(ctx context.Context, actor authz.Actor, org *store.Org, project *store.Project, ifMatch map[string]string, changes []EnvSecretChange, deletes []EnvSecretDelete, message string, meta AuditMeta) (*ProjectBatchResult, error) {
 	schemaEntries, err := s.schemaEntries(ctx, project.ID)
 	if err != nil {
 		return nil, err
@@ -130,6 +136,9 @@ func (s *Service) BatchProjectSecrets(ctx context.Context, actor authz.Actor, or
 				break
 			}
 		}
+		if change.fromArchive && change.Input.ExpiresAt != nil && !change.Input.ExpiresAt.After(s.Now()) {
+			continue
+		}
 		if existing == nil {
 			itemID := uuid.NewString()
 			keyCT, err := valueKey.Encrypt(keyVersion(project.KeyVersion), crypto.Secret(change.Input.Key),
@@ -142,11 +151,14 @@ func (s *Service) BatchProjectSecrets(ctx context.Context, actor authz.Actor, or
 				return nil, err
 			}
 			creates = append(creates, store.ItemWrite{Item: &store.Item{
-				ID: itemID, EnvironmentID: env.ID, Kind: change.Input.Kind,
+				ID: itemID, EnvironmentID: env.ID, Kind: change.Input.Kind, FolderID: change.archiveFolderID, ExpiresAt: change.Input.ExpiresAt,
 				KeyCiphertext: keyCT, KeyBlindIndex: blind, ValueCiphertext: valueCT,
 				CommentCiphertext: commentCT, Tags: tagsJSON(change.Input.Tags), Version: 1,
 			}, ChangeMessage: message, ActorID: actor.ID})
 			continue
+		}
+		if change.fromArchive && !sameBackupFolder(existing.FolderID, change.archiveFolderID) {
+			return nil, fmt.Errorf("%w: an existing secret is in a different folder than the archive", ErrValidation)
 		}
 		next := existing.Version + 1
 		valueCT, commentCT, err := s.sealBatchFields(valueKey, org, project, env, existing.ID, next, change.Input.Value, change.Input.Comment)
@@ -158,7 +170,12 @@ func (s *Service) BatchProjectSecrets(ctx context.Context, actor authz.Actor, or
 		existing.CommentCiphertext = commentCT
 		existing.Tags = tagsJSON(change.Input.Tags)
 		existing.Version = next
-		updates = append(updates, store.ItemWrite{Item: existing, PreviousVersion: next - 1, ChangeMessage: message, ActorID: actor.ID})
+		shortenExpiry := change.fromArchive && change.Input.ExpiresAt != nil &&
+			(existing.ExpiresAt == nil || change.Input.ExpiresAt.Before(*existing.ExpiresAt))
+		if shortenExpiry {
+			existing.ExpiresAt = change.Input.ExpiresAt
+		}
+		updates = append(updates, store.ItemWrite{Item: existing, PreviousVersion: next - 1, ChangeMessage: message, ActorID: actor.ID, UpdateExpiry: shortenExpiry})
 	}
 
 	for _, del := range deletes {
@@ -215,4 +232,11 @@ func (s *Service) BatchProjectSecrets(ctx context.Context, actor authz.Actor, or
 	result.Updated = len(updates)
 	result.Deleted = len(remove)
 	return result, nil
+}
+
+func sameBackupFolder(existing, archived *string) bool {
+	if existing == nil || archived == nil {
+		return existing == nil && archived == nil
+	}
+	return *existing == *archived
 }
