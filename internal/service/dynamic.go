@@ -164,6 +164,14 @@ func (s *Service) ListDynamicConfigs(ctx context.Context, actor authz.Actor, org
 }
 
 // CreateLease issues dynamic credentials.
+
+// engineFailure turns provider-side lease failures (unreachable database
+// host, denied assume-role, ...) into a validation-flavored error carrying
+// the provider detail, instead of an opaque internal error (F19).
+func engineFailure(engine string, err error) error {
+	return fmt.Errorf("%w: %s engine could not create credentials: %v", ErrValidation, engine, err)
+}
+
 func (s *Service) CreateLease(ctx context.Context, actor authz.Actor, orgSlug, projectSlug, configID string, ttlSeconds int, meta AuditMeta) (*LeaseResult, error) {
 	org, project, err := s.projectForWrite(ctx, actor, orgSlug, projectSlug, authz.SecretsUse)
 	if err != nil {
@@ -193,7 +201,7 @@ func (s *Service) CreateLease(ctx context.Context, actor authz.Actor, orgSlug, p
 		}
 		data, err = s.createAWSCredentials(ctx, settings, leaseID, ttlSeconds)
 		if err != nil {
-			return nil, err
+			return nil, engineFailure(config.Engine, err)
 		}
 	case "mysql":
 		settings, err := s.decryptMySQLDynamicConfig(org, config)
@@ -202,7 +210,7 @@ func (s *Service) CreateLease(ctx context.Context, actor authz.Actor, orgSlug, p
 		}
 		data, err = s.createMySQLCredentials(ctx, leaseID, expires, settings)
 		if err != nil {
-			return nil, err
+			return nil, engineFailure(config.Engine, err)
 		}
 	default:
 		settings, err := s.decryptDynamicConfig(org, config)
@@ -211,7 +219,7 @@ func (s *Service) CreateLease(ctx context.Context, actor authz.Actor, orgSlug, p
 		}
 		data, err = s.createPostgresCredentials(ctx, leaseID, expires, settings)
 		if err != nil {
-			return nil, err
+			return nil, engineFailure(config.Engine, err)
 		}
 	}
 	raw, err := json.Marshal(data)

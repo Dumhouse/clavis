@@ -768,6 +768,10 @@ func (s *Service) UpdateSecret(ctx context.Context, actor authz.Actor, orgSlug, 
 	item.CommentCiphertext = commentCT
 	item.Tags = tagsJSON(in.Tags)
 	if err := s.Store.UpdateItem(ctx, item, in.ChangeMessage, actor.ID); err != nil {
+		if errors.Is(err, store.ErrVersionConflict) {
+			return nil, fmt.Errorf("%w: version %d of %s was written concurrently; retry on the new version",
+				ErrStaleWrite, item.Version, key)
+		}
 		if errors.Is(err, store.ErrConflict) {
 			return nil, ErrConflict
 		}
@@ -924,6 +928,10 @@ func (s *Service) RollbackSecret(ctx context.Context, actor authz.Actor, orgSlug
 	item.CommentCiphertext = commentCT
 	message := fmt.Sprintf("Rolled back to version %d", version)
 	if err := s.Store.UpdateItem(ctx, item, message, actor.ID); err != nil {
+		if errors.Is(err, store.ErrVersionConflict) {
+			return nil, fmt.Errorf("%w: version %d of %s was written concurrently; retry on the new version",
+				ErrStaleWrite, item.Version, key)
+		}
 		return nil, err
 	}
 	s.publish(org.ID, "secrets.changed", project, env)

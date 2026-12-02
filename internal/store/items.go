@@ -210,6 +210,12 @@ func (s *Store) UpdateItem(ctx context.Context, item *Item, changeMessage, actor
 		item.ID, item.Version, item.ValueCiphertext, item.CommentCiphertext,
 		changeMessage, actorID, formatTime(now))
 	if err != nil {
+		// Two concurrent writes of the same secret both read version N and
+		// try to insert N+1; the UNIQUE(item_id, version) constraint stops
+		// the loser. Surface it as a retryable conflict, not a 500 (F10).
+		if isUniqueViolation(err) {
+			return fmt.Errorf("%w: item %s version %d", ErrVersionConflict, item.ID, item.Version)
+		}
 		return fmt.Errorf("store: insert item version: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
