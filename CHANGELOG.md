@@ -4,6 +4,7 @@
 
 ### Added
 
+- Clavis signs audit checkpoints automatically and can export them to separate storage. Verification rejects untrusted signing keys.
 - Create and restore encrypted portable secret archives in the web app or CLI. Instance operators can use a local browser interface for full database backups.
 - MCP supports opt-in Linux isolation for secret-bearing commands and scoped schema access for agent sessions.
 
