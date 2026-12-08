@@ -1,16 +1,10 @@
 name: Publish SDKs and devcontainer feature
 
-# Publishes, on each release, the things that live outside GoReleaser:
-#   - sdk/node   -> npm  @dumhouse/clavis-client
-#   - sdk/python -> PyPI clavis-client
+# Publishes, on each release, the thing that lives outside GoReleaser:
 #   - devcontainer/features/clavis -> ghcr.io/dumhouse/clavis/clavis
 #
-# Each job is inert until you turn it on (docs/releasing.md, "SDKs and the
-# devcontainer feature"):
-#   npm:          secret NPM_TOKEN, variable PUBLISH_NPM=true
-#   PyPI:         a trusted publisher on pypi.org for this workflow and the
-#                 "pypi" environment, variable PUBLISH_PYPI=true
-#   devcontainer: variable PUBLISH_DEVCONTAINER_FEATURE=true
+# The job is inert until you turn it on (docs/releasing.md, "The devcontainer
+# feature"): variable PUBLISH_DEVCONTAINER_FEATURE=true
 
 on:
   release:
@@ -28,59 +22,6 @@ env:
   TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
 
 jobs:
-  npm:
-    if: ${{ vars.PUBLISH_NPM == 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # npm provenance
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.TAG }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-      - name: Test
-        working-directory: sdk/node
-        run: npm test
-      - name: Publish
-        working-directory: sdk/node
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$NODE_AUTH_TOKEN" || { echo "NPM_TOKEN is not set"; exit 1; }
-          npm version --no-git-tag-version "${TAG#v}"
-          npm publish
-
-  pypi:
-    if: ${{ vars.PUBLISH_PYPI == 'true' }}
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      contents: read
-      id-token: write # PyPI trusted publishing
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ env.TAG }}
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Test and build
-        working-directory: sdk/python
-        run: |
-          set -euo pipefail
-          python -m unittest -v test_clavis_client
-          sed -i "s/^version = .*/version = \"${TAG#v}\"/" pyproject.toml
-          python -m pip install --upgrade build
-          python -m build
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
-        with:
-          packages-dir: sdk/python/dist
-
   devcontainer-feature:
     if: ${{ vars.PUBLISH_DEVCONTAINER_FEATURE == 'true' }}
     runs-on: ubuntu-latest

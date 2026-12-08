@@ -105,15 +105,6 @@ if (cd "$WORK/repo" && "$BIN" scan --history --values=false >/dev/null 2>&1); th
 (cd "$WORK/repo" && git rm -q --cached -r . >/dev/null 2>&1 || true)
 ok "scan --history finds deleted secrets"
 
-# The SDKs fetch the same secret over the API.
-got="$(PYTHONPATH="$ROOT/sdk/python" python3 -c 'import clavis_client; print(clavis_client.fetch_secrets()["API_KEY"], end="")')"
-[ "$got" = "$SECRET_VALUE" ] || fail "python SDK returned the wrong value"
-if command -v node >/dev/null 2>&1; then
-  got="$(node --input-type=module -e "import { fetchSecrets } from '$ROOT/sdk/node/clavis.mjs'; process.stdout.write((await fetchSecrets()).API_KEY)")"
-  [ "$got" = "$SECRET_VALUE" ] || fail "node SDK returned the wrong value"
-fi
-ok "Python and Node SDKs fetch secrets"
-
 "$BIN" doctor >"$WORK/doctor.txt" 2>&1 || { cat "$WORK/doctor.txt"; fail "doctor reported a problem"; }
 ok "doctor passes"
 echo "CLI end-to-end: all checks passed"

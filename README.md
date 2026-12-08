@@ -395,5 +395,5 @@ and `node docs/scripts/terminal-demo.mjs`.
 
 ## License
 
-[Apache-2.0](LICENSE) for everything: server, CLI, web UI, SDKs, and operator.
+[Apache-2.0](LICENSE) for everything: server, CLI, web UI, and operator.
 One license, one edition.

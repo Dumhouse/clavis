@@ -14,9 +14,6 @@ publish to on its own.
   it as `"./clavis"`. The `publish-packages.yml` workflow publishes it on each
   release once `PUBLISH_DEVCONTAINER_FEATURE` is `true`; bump `version` in
   `devcontainer-feature.json` when the feature itself changes.
-- `../sdk/node` and `../sdk/python`: the npm package `@dumhouse/clavis-client`
-  and the PyPI package `clavis-client`, published by the same workflow with
-  the release version (see docs/releasing.md).
 - The server image `dumhouse/clavis` also works as a CLI image, because its
   entrypoint is `clavis`: `docker run --rm -e CLAVIS_TOKEN dumhouse/clavis secrets ls`.
 
