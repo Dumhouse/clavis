@@ -73,9 +73,7 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/?sso_error=saml_failed", http.StatusFound)
 		return
 	}
-	for _, cookie := range s.sessionCookies(session) {
-		http.SetCookie(w, &cookie)
-	}
+	s.setSessionCookies(w, session)
 	returnPath = service.SafeReturnPath(returnPath)
 	http.Redirect(w, r, returnPath, http.StatusFound) //nolint:gosec // G710: returnPath is sanitized by SafeReturnPath above
 }

@@ -62,6 +62,7 @@
   --c-accent-tint: linear-gradient(135deg, #d1fae5 0%, #ecfdf5 45%, #ccfbf1 100%);
   --c-ok: #059669;
   --c-bad: #dc2626;
+  --c-bad-text: #b91c1c;
   --c-warn: #b45309;
   --c-btn-bg: #0a0a0c;
   --c-btn-text: #ffffff;
@@ -121,6 +122,7 @@
   --c-accent-tint: linear-gradient(135deg, #064e3b 0%, #0b2a22 50%, #134e4a 100%);
   --c-ok: #34d399;
   --c-bad: #f87171;
+  --c-bad-text: #f87171;
   --c-warn: #fbbf24;
   --c-btn-bg: #10b981;
   --c-btn-text: #03241a;
