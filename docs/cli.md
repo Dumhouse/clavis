@@ -63,6 +63,11 @@ your startup file.
 - `clavis help COMMAND` and `clavis COMMAND --help` show one command, from the
   same text as the [CLI reference](./reference/).
 - `clavis help -s WORD` lists every command that mentions a word.
+- `clavis help --all` prints the whole reference as plain markdown, and
+  `clavis help --all --json` as JSON. It is meant for AI assistants and scripts:
+  no colors, no screens, and it always matches the installed version. The docs
+  site publishes the same text as [llms.txt](https://dumhouse.github.io/clavis/llms.txt)
+  and [llms-full.txt](https://dumhouse.github.io/clavis/llms-full.txt).
 - `clavis doctor` checks the setup and says how to fix what's wrong.
 
 ## Commands

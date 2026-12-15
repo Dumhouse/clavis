@@ -40,6 +40,37 @@ func TestUnreachableFixExplainsWhy(t *testing.T) {
 	}
 }
 
+func TestHelpAllPrintsWholeReference(t *testing.T) {
+	var out bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"help", "--all"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"# Clavis CLI reference", "### clavis setup", "### clavis secrets mv", "### clavis orgs create"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("help --all is missing %q", want)
+		}
+	}
+	if strings.Contains(text, "<div") || strings.Contains(text, "\x1b[") {
+		t.Error("help --all must be plain markdown")
+	}
+
+	out.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"help", "--all", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var ref Reference
+	if err := json.Unmarshal(out.Bytes(), &ref); err != nil || len(ref.Commands) == 0 {
+		t.Fatalf("help --all --json: %v", err)
+	}
+}
+
 func TestIdentityOnlyEnvIsAnAliasForIdentityEnv(t *testing.T) {
 	var got map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
