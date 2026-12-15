@@ -161,6 +161,25 @@ func TestAuditTamperDetected(t *testing.T) {
 	}
 }
 
+// TestAuditDetailsTamperDetected covers the F14 vector: editing the details
+// JSON column by injecting keys unknown to the typed Details struct. Verifying
+// via the re-encoded struct used to report chain_valid here.
+func TestAuditDetailsTamperDetected(t *testing.T) {
+	ctx := context.Background()
+	s := storetest.Open(t)
+	org := storetest.CreateOrg(t, s, "acme")
+	if err := s.AppendAuditEvent(ctx, newAuditEvent(org, "secret.read")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().ExecContext(ctx,
+		`UPDATE audit_events SET details = '{"tampered": true}'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.VerifyAuditChain(ctx, org); err == nil {
+		t.Fatal("details tampering not detected")
+	}
+}
+
 func TestAuditAppendRejectsInvalid(t *testing.T) {
 	s := storetest.Open(t)
 	ev := newAuditEvent("", "secret.read")

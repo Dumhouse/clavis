@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strings"
@@ -187,5 +188,57 @@ func TestStoreHonorsContext(t *testing.T) {
 	}
 	if _, err := store.List(ctx, "org-1", 0, 0); err == nil {
 		t.Fatal("list ignored cancellation")
+	}
+}
+
+// TestCanonicalHashesRawDetails covers F14: details read back from storage
+// are hashed as their exact stored bytes, so injecting keys unknown to the
+// typed Details struct (the C11 tamper vector) breaks the chain.
+func TestCanonicalHashesRawDetails(t *testing.T) {
+	ev := newEvent("org-1")
+	if err := Seal(nil, ev); err != nil {
+		t.Fatal(err)
+	}
+	typed, err := ev.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Round-trip: raw bytes equal to the typed encoding must verify.
+	raw, err := json.Marshal(ev.Details)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dup := *ev
+	dup.SetRawDetails(raw)
+	roundTrip, err := dup.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(typed, roundTrip) {
+		t.Fatal("canonical differs when raw details match typed encoding")
+	}
+	if err := Verify([]Event{dup}); err != nil {
+		t.Fatalf("untampered raw details rejected: %v", err)
+	}
+
+	// Whitespace-only edits are normalized away, not treated as tampering.
+	spaced := *ev
+	spaced.SetRawDetails([]byte(`{ "key_blind_index" : "abc" , "environment" : "prod" }`))
+	if err := Verify([]Event{spaced}); err != nil {
+		t.Fatalf("whitespace-only details edit rejected: %v", err)
+	}
+
+	// Injecting an unknown key must break the hash.
+	tampered := *ev
+	tampered.SetRawDetails([]byte(`{"tampered": true}`))
+	if err := Verify([]Event{tampered}); err == nil {
+		t.Fatal("injected details key not detected")
+	}
+	// Dropping a stored key must break the hash too.
+	dropped := *ev
+	dropped.SetRawDetails([]byte(`{"key_blind_index":"abc"}`))
+	if err := Verify([]Event{dropped}); err == nil {
+		t.Fatal("dropped details key not detected")
 	}
 }

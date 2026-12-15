@@ -6,15 +6,18 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/dumhouse/clavis/internal/authn"
+	"github.com/dumhouse/clavis/internal/authz"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/email"
 	"github.com/dumhouse/clavis/internal/service"
+	"github.com/dumhouse/clavis/internal/store"
 	"github.com/dumhouse/clavis/pkg/problem"
 )
 
@@ -78,6 +81,122 @@ type sessionOutput struct {
 
 type meOutput struct {
 	Body sessionBody
+}
+
+// tokenInfoBody describes the authenticated credential's active bindings.
+type tokenInfoBody struct {
+	SubjectKind string         `json:"subject_kind" enum:"user,machine,agent,group" doc:"Subject kind"`
+	SubjectID   string         `json:"subject_id" doc:"ID of the identity or user behind the credential"`
+	Name        string         `json:"name" doc:"Human-readable subject name"`
+	Org         string         `json:"org,omitempty" doc:"Organization slug when the credential is scoped to a single organization"`
+	Bindings    []tokenBinding `json:"bindings" doc:"Active bindings with individually scoped permissions"`
+	Permissions []string       `json:"permissions" doc:"Union of active binding permissions. Each permission applies only in its binding scope and remains subject to resource policies."`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty" doc:"Credential expiry, if known"`
+	Hint        string         `json:"hint,omitempty"`
+}
+
+type tokenBinding struct {
+	Role        string     `json:"role,omitempty"`
+	Org         string     `json:"org,omitempty"`
+	Project     string     `json:"project,omitempty"`
+	Environment string     `json:"environment,omitempty"`
+	Path        string     `json:"path,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Unavailable bool       `json:"unavailable,omitempty" doc:"The binding's organization or project could not be resolved"`
+	Permissions []string   `json:"permissions"`
+}
+
+type tokenInfoOutput struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         tokenInfoBody
+}
+
+func (s *Server) tokenInfoBody(ctx context.Context, actor authz.Actor) (tokenInfoBody, error) {
+	body := tokenInfoBody{
+		SubjectKind: string(actor.Kind), SubjectID: actor.ID, Name: actor.Name,
+		Bindings: make([]tokenBinding, 0, len(actor.Bindings)),
+	}
+	perms := make(map[authz.Permission]struct{})
+	orgs := make(map[string]struct{})
+	now := s.svc.Now()
+	principal, isSession := principalFrom(ctx)
+	if isSession {
+		expiry := principal.Session.ExpiresAt
+		body.ExpiresAt = &expiry
+	}
+	for _, b := range actor.Bindings {
+		if !b.ExpiresAt.IsZero() && !now.Before(b.ExpiresAt) {
+			continue
+		}
+		tb := tokenBinding{
+			Role: b.Role, Environment: b.Scope.Environment, Path: b.Scope.Path,
+			Permissions: []string{},
+		}
+		if !b.ExpiresAt.IsZero() {
+			expiry := b.ExpiresAt
+			tb.ExpiresAt = &expiry
+			if !isSession && (body.ExpiresAt == nil || expiry.Before(*body.ExpiresAt)) {
+				body.ExpiresAt = &expiry
+			}
+		}
+		if b.Scope.OrgID != "" {
+			org, err := s.store.GetOrgByID(ctx, b.Scope.OrgID)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				tb.Unavailable = true
+			case err != nil:
+				return tokenInfoBody{}, err
+			default:
+				tb.Org = org.Slug
+				orgs[org.Slug] = struct{}{}
+			}
+		}
+		if b.Scope.ProjectID != "" && !tb.Unavailable {
+			project, err := s.store.GetProjectByID(ctx, b.Scope.ProjectID)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				tb.Unavailable = true
+			case err != nil:
+				return tokenInfoBody{}, err
+			case b.Scope.OrgID == "" || project.OrgID != b.Scope.OrgID:
+				tb.Unavailable = true
+			default:
+				tb.Project = project.Slug
+			}
+		}
+		if !tb.Unavailable {
+			bindingPerms := make(map[authz.Permission]struct{})
+			rolePerms, _ := authz.BuiltinRolePermissions(b.Role)
+			for _, permission := range append(rolePerms, b.Permissions...) {
+				if permission.Valid() {
+					bindingPerms[permission] = struct{}{}
+					perms[permission] = struct{}{}
+				}
+			}
+			tb.Permissions = sortedPermissionNames(bindingPerms)
+		}
+		body.Bindings = append(body.Bindings, tb)
+	}
+	if len(orgs) == 1 {
+		for org := range orgs {
+			body.Org = org
+		}
+	}
+	body.Permissions = sortedPermissionNames(perms)
+	body.Hint = "Check permissions on the binding that matches the organization, project, environment and path of your request."
+	if len(body.Permissions) == 0 {
+		body.Hint = "This credential has no active permissions. Ask an organization administrator to check its role and scope."
+	}
+	return body, nil
+}
+
+func sortedPermissionNames(perms map[authz.Permission]struct{}) []string {
+	names := make([]string, 0, len(perms))
+	for permission := range perms {
+		names = append(names, string(permission))
+	}
+	sort.Strings(names)
+	return names
 }
 
 type emptyOutput struct{}
@@ -453,6 +572,14 @@ func (s *Server) registerAuthRoutes() error {
 	}, func(ctx context.Context, _ *struct{}) (*meOutput, error) {
 		principal, ok := principalFrom(ctx)
 		if !ok {
+			if _, isToken := actorFrom(ctx); isToken {
+				// Bearer identity tokens cannot use session endpoints. Point
+				// the caller at the introspection endpoint instead of a bare
+				// 401 that looks like a broken token.
+				p := problem.Unauthorized("This endpoint requires a user session; the request authenticated with an API token. Use GET /api/v1/auth/token-info to introspect the token.")
+				p.Code = "bearer_token_no_session"
+				return nil, withRequestID(ctx, p)
+			}
 			return nil, withRequestID(ctx, problem.Unauthorized("Sign in to continue."))
 		}
 		body, err := s.sessionBody(ctx, &authn.SessionResult{
@@ -464,6 +591,30 @@ func (s *Server) registerAuthRoutes() error {
 			return nil, s.apiError(ctx, err)
 		}
 		return &meOutput{Body: body}, nil
+	})
+
+	if err := s.registry.DeclareAuthenticated(http.MethodGet, "/api/v1/auth/token-info", "introspects the caller's API token: kind, org, project, environment, role and permissions"); err != nil {
+		return err
+	}
+	huma.Register(s.api, huma.Operation{
+		OperationID: "token-info",
+		Method:      http.MethodGet,
+		Path:        "/api/v1/auth/token-info",
+		Summary:     "Introspect the current API token",
+		Description: "Returns the current API token or user session’s active bindings, scoped permissions and expiry.",
+		Tags:        []string{"auth"},
+	}, func(ctx context.Context, _ *struct{}) (*tokenInfoOutput, error) {
+		actor, ok := actorFrom(ctx)
+		if !ok {
+			p := problem.Unauthorized("Sign in or provide a valid bearer token.")
+			p.Code = "no_token"
+			return nil, withRequestID(ctx, p)
+		}
+		body, err := s.tokenInfoBody(ctx, actor)
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
+		return &tokenInfoOutput{CacheControl: "no-store", Body: body}, nil
 	})
 
 	if err := s.registry.DeclareAuthenticated(http.MethodPost, "/api/v1/auth/logout", "revokes the caller's own session"); err != nil {

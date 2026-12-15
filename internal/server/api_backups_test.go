@@ -14,7 +14,7 @@ import (
 func TestPortableBackupAccessAndRestore(t *testing.T) {
 	f := newFixture(t)
 	owner, _ := f.setup(t)
-	const secrets = "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets"
+	const envRoute = "/api/v1/orgs/acme/projects/web-app/environments/dev/secrets"
 	const backupPath = "/api/v1/backups/portable"
 	const restorePath = "/api/v1/backups/restore"
 	const archivedValue = "portable-test-before"
@@ -32,7 +32,7 @@ func TestPortableBackupAccessAndRestore(t *testing.T) {
 			t.Fatalf("write: %d %s", rec.Code, rec.Body)
 		}
 	}
-	write(http.MethodPost, secrets, archivedValue)
+	write(http.MethodPost, envRoute, archivedValue)
 	if rec := owner.request(http.MethodPost, "/api/v1/orgs/acme/projects", map[string]string{"slug": "other", "name": "Other"}); rec.Code != http.StatusCreated {
 		t.Fatalf("create second project: %d %s", rec.Code, rec.Body)
 	}
@@ -83,10 +83,10 @@ func TestPortableBackupAccessAndRestore(t *testing.T) {
 	}); rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer restore: %d %s", rec.Code, rec.Body)
 	}
-	write(http.MethodPut, secrets+"/PORTABLE_KEY", "portable-test-after")
+	write(http.MethodPut, envRoute+"/PORTABLE_KEY", "portable-test-after")
 	checkValue := func(expected string) {
 		t.Helper()
-		rec := owner.request(http.MethodGet, secrets+"/PORTABLE_KEY?reveal=true", nil)
+		rec := owner.request(http.MethodGet, envRoute+"/PORTABLE_KEY?reveal=true", nil)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), expected) {
 			t.Fatalf("value: %d %s; expected %q", rec.Code, rec.Body, expected)
 		}
@@ -130,7 +130,7 @@ func TestPortableBackupAccessAndRestore(t *testing.T) {
 		t.Fatalf("restore = %d", got)
 	}
 	checkValue(archivedValue)
-	restored := owner.request(http.MethodGet, secrets+"/PORTABLE_KEY?reveal=true", nil)
+	restored := owner.request(http.MethodGet, envRoute+"/PORTABLE_KEY?reveal=true", nil)
 	body := decode[struct {
 		ExpiresAt time.Time `json:"expires_at"`
 	}](t, restored)

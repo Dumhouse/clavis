@@ -480,6 +480,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/token-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Introspect the current API token
+         * @description Returns the current API token or user session’s active bindings, scoped permissions and expiry.
+         */
+        get: operations["token-info"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/verify": {
         parameters: {
             query?: never;
@@ -1336,7 +1356,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List environments */
+        get: operations["list-environments"];
         put?: never;
         /** Create an environment */
         post: operations["create-environment"];
@@ -3195,6 +3216,9 @@ export interface components {
             /** @enum {string} */
             type: "development" | "preview" | "staging" | "production";
         };
+        EnvironmentsOutputBody: {
+            environments: components["schemas"]["EnvBody"][] | null;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -3353,6 +3377,8 @@ export interface components {
         IdentityOutputBody: {
             identity: components["schemas"]["IdentityBody"];
             token: string;
+            /** @description Shown once at mint time: where and how this token works. The token itself carries no such metadata, so save it now */
+            usage?: components["schemas"]["TokenUsage"];
         };
         IdentityTokenBody: {
             /** Format: date-time */
@@ -3843,6 +3869,22 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        RotateTokenBody: {
+            /** @description Not supported; use expires_in_days or ttl_seconds */
+            expires_at?: unknown;
+            /**
+             * Format: int64
+             * @description Token lifetime in days; clamped to [1,365] (agent tokens [1,7])
+             */
+            expires_in_days?: number;
+            /** @description Not supported; use expires_in_days or ttl_seconds */
+            ttl?: unknown;
+            /**
+             * Format: int64
+             * @description Token lifetime in seconds; rounded up to whole days
+             */
+            ttl_seconds?: number;
+        };
         RotationEnabledInputBody: {
             enabled: boolean;
         };
@@ -4209,6 +4251,61 @@ export interface components {
             detail: string;
             identity?: string;
             ok: boolean;
+        };
+        TokenBinding: {
+            environment?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            org?: string;
+            path?: string;
+            permissions: string[] | null;
+            project?: string;
+            role?: string;
+            /** @description The binding's organization or project could not be resolved */
+            unavailable?: boolean;
+        };
+        TokenInfoBody: {
+            /** @description Active bindings with individually scoped permissions */
+            bindings: components["schemas"]["TokenBinding"][] | null;
+            /**
+             * Format: date-time
+             * @description Credential expiry, if known
+             */
+            expires_at?: string;
+            hint?: string;
+            /** @description Human-readable subject name */
+            name: string;
+            /** @description Organization slug when the credential is scoped to a single organization */
+            org?: string;
+            /** @description Union of active binding permissions. Each permission applies only in its binding scope and remains subject to resource policies. */
+            permissions: string[] | null;
+            /** @description ID of the identity or user behind the credential */
+            subject_id: string;
+            /**
+             * @description Subject kind
+             * @enum {string}
+             */
+            subject_kind: "user" | "machine" | "agent" | "group";
+        };
+        TokenUsage: {
+            /** @description How to present the token */
+            auth_header: string;
+            /** @description Environment slug the token is scoped to */
+            environment?: string;
+            /** Format: date-time */
+            expires_at?: string;
+            /** @description Endpoint to verify the token's scope later */
+            introspect: string;
+            /** @description Org slug to use in API paths */
+            org: string;
+            /** @description Project slug the token is scoped to (empty means org-wide within its role) */
+            project?: string;
+            /** @description Role the token was assigned */
+            role?: string;
+            /** @description The scoped project could not be resolved */
+            scope_unavailable?: boolean;
+            /** @description Base URL of this Clavis instance */
+            server?: string;
         };
         UpdateBody: {
             /** Format: date-time */
@@ -5231,6 +5328,36 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "token-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenInfoBody"];
+                };
             };
             /** @description Error */
             default: {
@@ -6335,6 +6462,7 @@ export interface operations {
             /** @description Created */
             201: {
                 headers: {
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6536,11 +6664,16 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RotateTokenBody"];
+            };
+        };
         responses: {
             /** @description Created */
             201: {
                 headers: {
+                    "Cache-Control"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7473,6 +7606,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LeaseOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-environments": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Short-lived token from /auth/reauthenticate */
+                "X-Clavis-Reauth"?: string;
+            };
+            path: {
+                /** @description Organization slug */
+                org: string;
+                /** @description Project slug */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentsOutputBody"];
                 };
             };
             /** @description Error */
@@ -8481,7 +8651,9 @@ export interface operations {
     "delete-secret": {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Clavis-Reauth"?: string;
+            };
             path: {
                 org: string;
                 project: string;

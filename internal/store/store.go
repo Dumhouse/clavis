@@ -149,6 +149,10 @@ var ErrNotFound = errors.New("store: not found")
 // ErrConflict is returned when a uniqueness constraint is violated.
 var ErrConflict = errors.New("store: conflict")
 
+// ErrVersionConflict is returned when two concurrent writes of the same item
+// race to insert the same version; the loser must retry on the new version.
+var ErrVersionConflict = errors.New("store: concurrent item version conflict")
+
 func formatTime(t time.Time) string { return t.UTC().Format(timeFormat) }
 
 func parseTime(s string) (time.Time, error) {

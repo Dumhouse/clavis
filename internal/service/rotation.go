@@ -289,17 +289,18 @@ func (s *Service) rotatePolicy(ctx context.Context, org *store.Org, project *sto
 	current, err := s.GetSecret(ctx, systemActor(org, project, env), org.Slug, project.Slug, env.Slug, policy.SecretKey, true, "rotation", "worker", meta)
 	if err != nil {
 		finish("failed", "read", err.Error())
-		return run, err
+		// A handled failure is a recorded run, not an API error (F7).
+		return run, nil
 	}
 	rawConfig, err := s.decryptOrgSecret(org, policy.ID, "rotation_config", policy.Config)
 	if err != nil {
 		finish("failed", "config", err.Error())
-		return run, err
+		return run, nil
 	}
 	result, err := s.rotateCreate(ctx, policy.Provider, rawConfig, current.Value)
 	if err != nil {
 		finish("failed", "create", err.Error())
-		return run, err
+		return run, nil
 	}
 	runner := systemActor(org, project, env)
 	in := SecretInput{Key: policy.SecretKey, Value: result.Value, Kind: current.Kind,
@@ -313,18 +314,18 @@ func (s *Service) rotatePolicy(ctx context.Context, org *store.Org, project *sto
 		if err != nil {
 			_ = s.rotateRollback(ctx, policy.Provider, rawConfig, current.Value, result)
 			finish("failed", "write", err.Error())
-			return run, err
+			return run, nil
 		}
 	}
 	verified, err := s.GetSecret(ctx, runner, org.Slug, project.Slug, env.Slug, policy.SecretKey, true, "rotation", "worker", meta)
 	if err != nil || verified.Value != result.Value {
 		_ = s.rotateRollback(ctx, policy.Provider, rawConfig, current.Value, result)
 		finish("failed", "verify", "new value did not verify")
-		return run, fmt.Errorf("%w: rotated value did not verify", ErrValidation)
+		return run, nil
 	}
 	if err := s.rotateRevokeOld(ctx, policy.Provider, rawConfig, current.Value, result); err != nil {
 		finish("failed", "revoke", "new credential stored; old credential revocation failed")
-		return run, fmt.Errorf("revoke old credential: %w", err)
+		return run, nil
 	}
 	finish("success", "revoke", "old credential revoked")
 	return run, nil

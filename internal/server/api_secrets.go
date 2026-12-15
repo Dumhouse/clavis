@@ -18,6 +18,17 @@ type secretPath struct {
 	Key     string `path:"key"`
 }
 
+// deleteSecretPath adds the step-up confirmation header for the sensitive
+// delete operation. Fields are flat: huma resolves only top-level fields for
+// path and header parameters.
+type deleteSecretPath struct {
+	Org     string `path:"org"`
+	Project string `path:"project"`
+	Env     string `path:"env"`
+	Key     string `path:"key"`
+	Reauth  string `header:"X-Clavis-Reauth"`
+}
+
 type resolveSecretsInput struct {
 	Org     string `path:"org"`
 	Project string `path:"project"`
@@ -256,8 +267,17 @@ func (s *Server) registerSecretRoutes() error {
 		OperationID: "delete-secret", Method: http.MethodDelete,
 		Path:    "/api/v1/orgs/{org}/projects/{project}/environments/{env}/secrets/{key}",
 		Summary: "Delete a secret (soft delete)", Tags: []string{"secrets"}, DefaultStatus: http.StatusNoContent,
-	}, func(ctx context.Context, in *secretPath) (*emptyOutput, error) {
+	}, func(ctx context.Context, in *deleteSecretPath) (*emptyOutput, error) {
 		actor, _ := actorFrom(ctx)
+		// Deleting a secret is a sensitive action for humans (step-up
+		// confirmation, same class as minting or revoking an identity).
+		// Machine and agent tokens are scoped, expiring and audited, so they
+		// keep working without an interactive confirmation.
+		if actor.Kind == authz.SubjectUser {
+			if err := s.requireReauth(ctx, in.Reauth); err != nil {
+				return nil, err
+			}
+		}
 		if err := s.svc.DeleteSecret(ctx, actor, in.Org, in.Project, in.Env, in.Key, metaFrom(ctx)); err != nil {
 			return nil, s.apiError(ctx, err)
 		}

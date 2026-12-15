@@ -45,6 +45,48 @@
 
 ### Added
 
+- Every authorization denial (`403`) is recorded as an `authz.denied` event in
+  the per-org audit hash chain, with actor, requested permission, scope,
+  reason, method, path, and request id — closing the gap where brute-force
+  permission probing left no trace. Recording is best-effort and can never
+  fail the denied request itself.
+- Identity token minting accepts a lifetime: `expires_in_days` (clamped to
+  [1, 365]; agent tokens [1, 7]) or `ttl_seconds` (rounded up to whole days)
+  on `POST /orgs/{org}/identities/{id}/tokens`. Empty body keeps the
+  previous 90-day default.
+
+### Fixed
+
+- A request carrying both a session cookie and an `Authorization: Bearer`
+  header is now served from the bearer credential only. Previously the session
+  won, so an invalid or expired token was silently ignored, audit events were
+  attributed to the wrong actor, and a leaked token could not be detected
+  while its owner had a live session. Invalid bearers now return `401`.
+- Audit chain verification now hashes each event's stored `details` JSON
+  verbatim instead of re-encoding it through the typed schema. Editing the
+  `details` column directly in the database — including injecting keys the
+  schema does not know — used to pass `GET /audit-events/verify` with
+  `chain_valid: true`; such edits now break the hash and are reported as a
+  corrupt chain at the exact sequence number.
+- A rotation run whose provider fails (unreachable webhook or database,
+  denied assume-role) now returns a 2xx response with `status: "failed"` in
+  the run payload instead of an opaque `500 internal_error`. The failure is
+  already recorded in the run history and the audit log; the API no longer
+  hides it. `POST leases` on a dynamic config whose engine endpoint is
+  unreachable returns `422 validation_failed` with the provider detail
+  instead of a 500.
+- Concurrent writes of the same secret no longer fail with `500`: the write
+  that loses the version race returns `409` with code `stale_write` and a
+  re-read-and-retry hint. Stored versions remain gapless.
+
+## v0.4.0 — 2026-12-02
+
+### Added
+
+- Clavis signs audit checkpoints automatically and can export them to separate storage. Verification rejects untrusted signing keys.
+- Create and restore encrypted portable secret archives in the web app or CLI. Instance operators can use a local browser interface for full database backups.
+- MCP supports opt-in Linux isolation for secret-bearing commands and scoped schema access for agent sessions.
+
 - Fly.io app secrets can be synced with `clavis syncs create --provider
   flyio --flyio-app <app>` through the Machines API, with drift checks on
   secret names and reusable platform tokens. Running Machines keep the values
@@ -168,20 +210,10 @@
 
 ### Fixed
 
-- Machine identities assigned a custom role now receive its current permissions.
-  Changes to or deletion of the role apply to existing tokens immediately.
-  Custom roles are bound by ID, so recreating a deleted role does not grant
-  access to old tokens. Recreate legacy name-only custom-role identities to
-  explicitly assign their roles.
-- Audit verification rejects checkpoints signed by an untrusted key. The server
-  signs new audit heads at startup and daily by default, with optional export
-  to separate storage.
-- MCP supports opt-in Linux isolation for secret-bearing commands. Scoped
-  agent sessions can list keys and check schema metadata.
-- Rotation reports failures to revoke the old credential. Successful webhook
-  revoke and rollback calls can return an empty response.
-- `clavis init` reports an unknown explicit project instead of linking a
-  different project.
+- Rotation reports old credential revocation failures, and webhook revoke and rollback accept an empty success response.
+- `clavis init` rejects an unknown explicit project instead of linking a different one.
+- Machine tokens resolve custom roles by ID and fail closed for legacy name-only roles. Recreate legacy custom-role identities to reassign them.
+
 - Tables in a terminal were misaligned: column widths counted the color codes
   of the bold header. Widths are now measured without them.
 - The masked-output hint quotes the command so it can be pasted back as is.

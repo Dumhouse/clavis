@@ -90,6 +90,12 @@ type environmentOutput struct {
 	Body envBody
 }
 
+type environmentsOutput struct {
+	Body struct {
+		Environments []envBody `json:"environments"`
+	}
+}
+
 type cloneEnvironmentInput struct {
 	Org     string `path:"org"`
 	Project string `path:"project"`
@@ -328,6 +334,25 @@ func (s *Server) registerOrgRoutes() error {
 			return nil, s.apiError(ctx, err)
 		}
 		return &projectOutput{Body: projectFromStore(project, envs)}, nil
+	})
+
+	if err := s.registry.Declare(http.MethodGet, "/api/v1/orgs/{org}/projects/{project}/environments", authz.ProjectsRead, "list environments"); err != nil {
+		return err
+	}
+	huma.Register(s.api, huma.Operation{
+		OperationID: "list-environments", Method: http.MethodGet, Path: "/api/v1/orgs/{org}/projects/{project}/environments",
+		Summary: "List environments", Tags: []string{"environments"},
+	}, func(ctx context.Context, in *projectPath) (*environmentsOutput, error) {
+		actor, _ := actorFrom(ctx)
+		_, envs, err := s.svc.GetProject(ctx, actor, in.Org, in.Project)
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
+		out := &environmentsOutput{}
+		for i := range envs {
+			out.Body.Environments = append(out.Body.Environments, envFromStore(&envs[i]))
+		}
+		return out, nil
 	})
 
 	if err := s.registry.Declare(http.MethodPost, "/api/v1/orgs/{org}/projects/{project}/environments", authz.EnvironmentsManage, "create environments"); err != nil {

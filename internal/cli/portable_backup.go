@@ -174,7 +174,7 @@ func portableClient(resolved *resolvedContext) (*client.Client, error) {
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)
-	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || ip.IsLoopback())) {
+	if u.Scheme != "https" && (u.Scheme != "http" || (host != "localhost" && !ip.IsLoopback())) {
 		return nil, fmt.Errorf("portable backup requires HTTPS or a local loopback server")
 	}
 	hc, err := httpClientFor(resolved.Server, 2*time.Minute)

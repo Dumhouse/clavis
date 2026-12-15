@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -68,16 +69,111 @@ type createIdentityInput struct {
 }
 
 type identityOutput struct {
-	Body struct {
+	CacheControl string `header:"Cache-Control"`
+	Body         struct {
 		Identity identityBody `json:"identity"`
 		Token    string       `json:"token"`
+		Usage    *tokenUsage  `json:"usage,omitempty" doc:"Shown once at mint time: where and how this token works. The token itself carries no such metadata, so save it now"`
 	}
+}
+
+// tokenUsage is the "usage card" returned when a token is minted. Tokens are
+// opaque; without this card the holder must discover server, org slug,
+// project and environment by trial and error, and every miss is a confusing
+// 403. This is the only moment the plaintext token exists, so pair it with
+// everything needed to use it.
+type tokenUsage struct {
+	Server           string     `json:"server,omitempty" doc:"Base URL of this Clavis instance"`
+	Org              string     `json:"org" doc:"Org slug to use in API paths"`
+	Project          string     `json:"project,omitempty" doc:"Project slug the token is scoped to (empty means org-wide within its role)"`
+	Environment      string     `json:"environment,omitempty" doc:"Environment slug the token is scoped to"`
+	Role             string     `json:"role,omitempty" doc:"Role the token was assigned"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	AuthHeader       string     `json:"auth_header" doc:"How to present the token"`
+	Introspect       string     `json:"introspect" doc:"Endpoint to verify the token's scope later"`
+	ScopeUnavailable bool       `json:"scope_unavailable,omitempty" doc:"The scoped project could not be resolved"`
+}
+
+func tokenUsageFromResult(server string, org string, result *service.IdentityResult, projectSlug string) *tokenUsage {
+	u := &tokenUsage{
+		Server:           server,
+		Org:              org,
+		Project:          projectSlug,
+		ScopeUnavailable: result.Scope.ProjectID != "" && projectSlug == "",
+		Environment:      result.Scope.Environment,
+		Role:             result.Scope.Role,
+		AuthHeader:       "Authorization: Bearer <token>",
+		Introspect:       "GET /api/v1/auth/token-info",
+	}
+	if result.Record.ExpiresAt != nil {
+		exp := *result.Record.ExpiresAt
+		u.ExpiresAt = &exp
+	}
+	return u
+}
+
+// projectSlug resolves a scope project ID into its user-facing slug. An
+// unresolved ID is reported separately in the usage card.
+func (s *Server) projectSlug(ctx context.Context, projectID string) string {
+	if projectID == "" {
+		return ""
+	}
+	if p, err := s.store.GetProjectByID(ctx, projectID); err == nil {
+		return p.Slug
+	}
+	return ""
 }
 
 type identityPath struct {
 	Org    string `path:"org"`
 	ID     string `path:"id"`
 	Reauth string `header:"X-Clavis-Reauth"`
+}
+
+// rotateIdentityTokenInput lets callers pick a token lifetime. The previously
+// silent-ignored ttl/expires_at spellings are rejected with 422 so callers
+// never assume a TTL that was not applied (F5).
+type rotateIdentityTokenInput struct {
+	Org    string           `path:"org"`
+	ID     string           `path:"id"`
+	Reauth string           `header:"X-Clavis-Reauth"`
+	Body   *rotateTokenBody `required:"false" doc:"Token lifetime options; empty body keeps the default 90 days"`
+}
+
+type rotateTokenBody struct {
+	ExpiresInDays *int `json:"expires_in_days,omitempty" doc:"Token lifetime in days; clamped to [1,365] (agent tokens [1,7])"`
+	TTLSeconds    *int `json:"ttl_seconds,omitempty" doc:"Token lifetime in seconds; rounded up to whole days"`
+	ExpiresAt     any  `json:"expires_at,omitempty" doc:"Not supported; use expires_in_days or ttl_seconds"`
+	TTL           any  `json:"ttl,omitempty" doc:"Not supported; use expires_in_days or ttl_seconds"`
+}
+
+// tokenRotateDays resolves the requested lifetime. Unsupported spellings
+// (expires_at, ttl) yield a validation error instead of being ignored.
+func tokenRotateDays(in *rotateTokenBody) (int, error) {
+	if in == nil {
+		return 90, nil
+	}
+	if in.ExpiresAt != nil {
+		return 0, fmt.Errorf("%w: expires_at is not supported for identity tokens; use expires_in_days or ttl_seconds", service.ErrValidation)
+	}
+	if in.TTL != nil {
+		return 0, fmt.Errorf("%w: ttl is not supported for identity tokens; use expires_in_days or ttl_seconds", service.ErrValidation)
+	}
+	switch {
+	case in.ExpiresInDays != nil:
+		if *in.ExpiresInDays <= 0 {
+			return 0, fmt.Errorf("%w: expires_in_days must be positive", service.ErrValidation)
+		}
+		return *in.ExpiresInDays, nil
+	case in.TTLSeconds != nil:
+		if *in.TTLSeconds <= 0 {
+			return 0, fmt.Errorf("%w: ttl_seconds must be positive", service.ErrValidation)
+		}
+		// Round up to whole days; a 60s token is a 1-day token.
+		return (*in.TTLSeconds + 86399) / 86400, nil
+	default:
+		return 90, nil
+	}
 }
 
 type agentSessionOutput struct {
@@ -181,9 +277,10 @@ func (s *Server) registerIdentityRoutes() error {
 		if err != nil {
 			return nil, s.apiError(ctx, err)
 		}
-		out := &identityOutput{}
+		out := &identityOutput{CacheControl: "no-store"}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
+		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))
 		return out, nil
 	})
 
@@ -193,18 +290,23 @@ func (s *Server) registerIdentityRoutes() error {
 	huma.Register(s.api, huma.Operation{
 		OperationID: "rotate-identity-token", Method: http.MethodPost, Path: "/api/v1/orgs/{org}/identities/{id}/tokens",
 		Summary: "Rotate an identity token", Tags: []string{"identities"}, DefaultStatus: http.StatusCreated,
-	}, func(ctx context.Context, in *identityPath) (*identityOutput, error) {
+	}, func(ctx context.Context, in *rotateIdentityTokenInput) (*identityOutput, error) {
 		if err := s.requireReauth(ctx, in.Reauth); err != nil {
 			return nil, err
 		}
-		actor, _ := actorFrom(ctx)
-		result, err := s.svc.RotateIdentityToken(ctx, actor, in.Org, in.ID, 90, metaFrom(ctx))
+		days, err := tokenRotateDays(in.Body)
 		if err != nil {
 			return nil, s.apiError(ctx, err)
 		}
-		out := &identityOutput{}
+		actor, _ := actorFrom(ctx)
+		result, err := s.svc.RotateIdentityToken(ctx, actor, in.Org, in.ID, days, metaFrom(ctx))
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
+		out := &identityOutput{CacheControl: "no-store"}
 		out.Body.Token = result.Token
 		out.Body.Identity = identityFromResult(result)
+		out.Body.Usage = tokenUsageFromResult(s.cfg.Server.BaseURL, in.Org, result, s.projectSlug(ctx, result.Scope.ProjectID))
 		return out, nil
 	})
 

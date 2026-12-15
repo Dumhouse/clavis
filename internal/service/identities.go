@@ -111,6 +111,9 @@ func (s *Service) CreateIdentity(ctx context.Context, actor authz.Actor, orgSlug
 		// Agents are intentionally limited to discovering keys and using them.
 		// They cannot read values, write, delete, manage, or change their own
 		// allowlist.
+		if in.Role != "" && in.Role != "Agent" {
+			return nil, fmt.Errorf("%w: agent identities always use the built-in Agent role; got %q. Create a machine identity for custom roles", ErrValidation, in.Role)
+		}
 		in.Role = "Agent"
 		agentPermissions = []authz.Permission{authz.SecretsReadNames, authz.SecretsUse}
 		for _, perm := range agentPermissions {
@@ -458,6 +461,9 @@ func (s *Service) AuthenticateMachineToken(ctx context.Context, raw, ip string) 
 			},
 			Permissions: bindingPermissions,
 		}},
+	}
+	if record.ExpiresAt != nil {
+		actor.Bindings[0].ExpiresAt = *record.ExpiresAt
 	}
 	if err := s.Store.TouchAccessToken(ctx, record.ID, ip); err != nil {
 		s.Logger.Warn("touch access token failed", "token_id", record.ID, "error", err)

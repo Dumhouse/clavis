@@ -6,6 +6,7 @@
 package audit
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,11 @@ type Event struct {
 	CreatedAt time.Time `json:"created_at"`
 	PrevHash  string    `json:"prev_hash"`
 	Hash      string    `json:"hash"`
+
+	// rawDetails holds the exact details JSON read back from storage. It is
+	// hashed verbatim by Canonical so that editing the details column — even
+	// by injecting keys unknown to the typed struct — breaks the chain.
+	rawDetails []byte
 }
 
 // Actor identifies who performed an action.
@@ -120,24 +126,48 @@ func (e *Event) Validate() error {
 	return nil
 }
 
+// SetRawDetails records the exact details bytes read back from storage;
+// Canonical then hashes those bytes verbatim instead of re-encoding the typed
+// struct, so injected or edited keys break the chain hash. Intended for store
+// implementations that scan rows from the database.
+func (e *Event) SetRawDetails(raw []byte) { e.rawDetails = raw }
+
 // Canonical returns the deterministic JSON encoding that is signed by Hash.
 func (e *Event) Canonical() ([]byte, error) {
+	// Details read back from storage are hashed as the exact bytes stored
+	// (compacted for determinism). Hashing the re-encoded typed struct would
+	// silently drop keys an attacker injected into the column, making such
+	// edits invisible to the verifier.
+	var details json.RawMessage
+	if len(e.rawDetails) > 0 {
+		var buf bytes.Buffer
+		if err := json.Compact(&buf, e.rawDetails); err != nil {
+			return nil, fmt.Errorf("audit: canonicalize details: %w", err)
+		}
+		details = buf.Bytes()
+	} else {
+		b, err := json.Marshal(e.Details)
+		if err != nil {
+			return nil, fmt.Errorf("audit: canonicalize: %w", err)
+		}
+		details = b
+	}
 	// encoding/json sorts map keys, and the struct has no maps with
 	// user-controlled ordering, so this encoding is stable.
 	return json.Marshal(struct {
-		ID        string    `json:"id"`
-		OrgID     string    `json:"org_id"`
-		Seq       int64     `json:"seq"`
-		Actor     Actor     `json:"actor"`
-		Action    string    `json:"action"`
-		Resource  Resource  `json:"resource"`
-		Details   Details   `json:"details,omitempty"`
-		IP        string    `json:"ip,omitempty"`
-		UserAgent string    `json:"user_agent,omitempty"`
-		CreatedAt time.Time `json:"created_at"`
+		ID        string          `json:"id"`
+		OrgID     string          `json:"org_id"`
+		Seq       int64           `json:"seq"`
+		Actor     Actor           `json:"actor"`
+		Action    string          `json:"action"`
+		Resource  Resource        `json:"resource"`
+		Details   json.RawMessage `json:"details,omitempty"`
+		IP        string          `json:"ip,omitempty"`
+		UserAgent string          `json:"user_agent,omitempty"`
+		CreatedAt time.Time       `json:"created_at"`
 	}{
 		ID: e.ID, OrgID: e.OrgID, Seq: e.Seq, Actor: e.Actor, Action: e.Action,
-		Resource: e.Resource, Details: e.Details, IP: e.IP, UserAgent: e.UserAgent,
+		Resource: e.Resource, Details: details, IP: e.IP, UserAgent: e.UserAgent,
 		CreatedAt: e.CreatedAt,
 	})
 }

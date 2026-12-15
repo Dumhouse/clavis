@@ -81,6 +81,16 @@ func (c *Client) BaseURL() string { return c.baseURL.String() }
 // Do performs a request. in is JSON-encoded when non-nil; out is decoded when
 // non-nil. It returns a *problem.Problem for non-2xx responses.
 func (c *Client) Do(ctx context.Context, method, path string, in, out any) error {
+	return c.do(ctx, method, path, in, out, nil)
+}
+
+// DoWithHeaders performs a request with extra headers, e.g. the step-up
+// re-authentication token for sensitive actions.
+func (c *Client) DoWithHeaders(ctx context.Context, method, path string, in, out any, headers map[string]string) error {
+	return c.do(ctx, method, path, in, out, headers)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, in, out any, headers map[string]string) error {
 	var body []byte
 	if in != nil {
 		var err error
@@ -107,6 +117,9 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 		}
 		if c.token != "" {
 			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
 		}
 
 		resp, err := c.httpClient.Do(req)
@@ -161,6 +174,11 @@ func (c *Client) Patch(ctx context.Context, path string, in, out any) error {
 // Delete performs a DELETE request.
 func (c *Client) Delete(ctx context.Context, path string) error {
 	return c.Do(ctx, http.MethodDelete, path, nil, nil)
+}
+
+// DeleteWithHeaders performs a DELETE request with extra headers.
+func (c *Client) DeleteWithHeaders(ctx context.Context, path string, headers map[string]string) error {
+	return c.DoWithHeaders(ctx, http.MethodDelete, path, nil, nil, headers)
 }
 
 func (c *Client) resolve(p string) (string, error) {

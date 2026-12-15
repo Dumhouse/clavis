@@ -42,6 +42,7 @@ func spaHandler(cfg *config.Config, dist fs.FS) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
 			p := problem.New(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 			problem.Write(w, p)
 			return
