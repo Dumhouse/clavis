@@ -10,12 +10,17 @@
 - Commands that need a sign-in or a linked folder now offer to fix it in a
   terminal ("Sign in now?", "Set it up now?") and run again. `clavis doctor
   --fix` offers the same fixes for everything it finds, asking before each.
+- `clavis ci setup github|gitlab` creates a CI identity that trusts the
+  pipeline's OIDC token (or a static token with `--static-token`) and prints the
+  workflow snippet to paste.
 - `clavis secrets rm --all` and `clavis secrets mv` take `--dry-run` to preview
   the change.
 - `clavis secrets mv KEY... --from dev --to prod` (or `--all`) moves secrets
   between environments to fix a wrong one, and `--copy` keeps the originals.
   `clavis import` now says which environment it will write to and asks first.
 - `clavis orgs ls` and `clavis orgs create` manage organizations.
+- `clavis identities create` takes `--only-env`, a clearer name for
+  `--identity-env`, which still works.
 - A rejected or expired sign-in now says to run `clavis login` (or that
   `CLAVIS_TOKEN` was rejected), and `clavis doctor` explains the macOS Local
   Network block.
@@ -23,6 +28,10 @@
   for example after adding them to the wrong one. It lists the keys, asks you
   to type the environment name, keeps history so keys can be rolled back, and
   takes `--yes` and `--json` for scripts.
+- `clavis identities create` asks for the name, role, project and environment
+  in plain words when you run it in a terminal and leave them out. Scripts and
+  `--json` are unchanged, and the result now says what the token can reach, how
+  to use it and when it expires.
 - When the server can't be reached, CLI commands now say so in plain words
   (and, on macOS, point at the Local Network permission) instead of printing
   the raw connection error.

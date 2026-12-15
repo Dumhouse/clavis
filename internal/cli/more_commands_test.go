@@ -40,6 +40,32 @@ func TestUnreachableFixExplainsWhy(t *testing.T) {
 	}
 }
 
+func TestIdentityOnlyEnvIsAnAliasForIdentityEnv(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/orgs/acme/identities" {
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			_, _ = fmt.Fprint(w, `{"identity":{"name":"bot","role":"Developer"},"token":"clv_mt_x"}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	t.Setenv("CLAVIS_TOKEN", "t")
+	for _, flag := range []string{"--only-env", "--identity-env"} {
+		got = nil
+		cmd := NewRootCommand()
+		cmd.SetArgs([]string{"identities", "create", "bot", "--server", server.URL, "--org", "acme", "--role", "Developer", "--project", "web", flag, "prod", "--json"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if got["environment"] != "prod" {
+			t.Fatalf("%s: environment = %v", flag, got["environment"])
+		}
+	}
+}
+
 func TestOrgsCreateAndList(t *testing.T) {
 	var posted map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

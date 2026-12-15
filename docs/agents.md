@@ -32,7 +32,7 @@ recommended setup below puts no token in the MCP config.
 ## Create an agent
 
 ```sh
-clavis identities create claude-code --type agent --project web-app --identity-env '*'
+clavis identities create claude-code --type agent --project web-app --only-env '*'
 clavis agents allow claude-code "go test ./..." "npm test" "pnpm dev"
 ```
 
