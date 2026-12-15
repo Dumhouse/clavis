@@ -229,8 +229,21 @@ func withRequestID(ctx context.Context, p *problem.Problem) *problem.Problem {
 }
 
 func (s *Server) sessionCookies(result *authn.SessionResult) []http.Cookie {
-	maxAge := int(time.Until(result.ExpiresAt).Seconds())
-	session := http.Cookie{ //nolint:gosec // G124: Secure follows cookieSecure() so plain-HTTP dev works
+	return []http.Cookie{s.sessionCookie(result), s.csrfCookie(result)}
+}
+
+// setSessionCookies writes the session and CSRF cookies to w. Each cookie is
+// set on its own so the HttpOnly session cookie is never conflated with the
+// JS-readable CSRF cookie.
+func (s *Server) setSessionCookies(w http.ResponseWriter, result *authn.SessionResult) {
+	session := s.sessionCookie(result)
+	http.SetCookie(w, &session)
+	csrf := s.csrfCookie(result)
+	http.SetCookie(w, &csrf)
+}
+
+func (s *Server) sessionCookie(result *authn.SessionResult) http.Cookie {
+	return http.Cookie{ //nolint:gosec // G124: Secure follows cookieSecure() so plain-HTTP dev works
 		Name:     s.sessionCookieName(),
 		Value:    result.Token,
 		Path:     "/",
@@ -238,9 +251,12 @@ func (s *Server) sessionCookies(result *authn.SessionResult) []http.Cookie {
 		Secure:   s.cookieSecure(),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  result.ExpiresAt,
-		MaxAge:   maxAge,
+		MaxAge:   int(time.Until(result.ExpiresAt).Seconds()),
 	}
-	csrf := http.Cookie{ //nolint:gosec // G124: CSRF cookie must be JS-readable; Secure follows cookieSecure()
+}
+
+func (s *Server) csrfCookie(result *authn.SessionResult) http.Cookie {
+	return http.Cookie{ //nolint:gosec // G124: CSRF cookie must be JS-readable; Secure follows cookieSecure()
 		Name:     s.csrfCookieName(),
 		Value:    result.CSRF,
 		Path:     "/",
@@ -248,9 +264,8 @@ func (s *Server) sessionCookies(result *authn.SessionResult) []http.Cookie {
 		Secure:   s.cookieSecure(),
 		SameSite: http.SameSiteStrictMode,
 		Expires:  result.ExpiresAt,
-		MaxAge:   maxAge,
+		MaxAge:   int(time.Until(result.ExpiresAt).Seconds()),
 	}
-	return []http.Cookie{session, csrf}
 }
 
 func (s *Server) clearedCookies() []http.Cookie {
