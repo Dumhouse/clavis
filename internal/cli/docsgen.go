@@ -25,6 +25,8 @@ func ReferenceFiles(ref *Reference) (map[string][]byte, error) {
 		"docs/.vitepress/cli-reference.json": data,
 		"web/src/lib/cli-reference.json":     data,
 		"docs/reference/index.md":            []byte(renderIndex(ref)),
+		"docs/public/llms-full.txt":          []byte(renderPlainReference(ref)),
+		"docs/public/llms.txt":               []byte(renderLLMsIndex()),
 	}
 	for i := range ref.Commands {
 		command := &ref.Commands[i]

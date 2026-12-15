@@ -18,6 +18,9 @@
 - `clavis secrets mv KEY... --from dev --to prod` (or `--all`) moves secrets
   between environments to fix a wrong one, and `--copy` keeps the originals.
   `clavis import` now says which environment it will write to and asks first.
+- `clavis help --all` prints the whole CLI reference as plain markdown (`--json`
+  for JSON) for AI assistants, and the docs site publishes `llms.txt` and
+  `llms-full.txt`.
 - `clavis orgs ls` and `clavis orgs create` manage organizations.
 - `clavis identities create` takes `--only-env`, a clearer name for
   `--identity-env`, which still works.
