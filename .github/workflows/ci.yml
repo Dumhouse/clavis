@@ -86,6 +86,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go test ./internal/server ./internal/cli ./internal/jobs ./internal/store
+      - run: go test ./internal/service -run '^TestPostgresCredentialRotation$' -count=1
 
   mysql:
     name: Go tests (MySQL)

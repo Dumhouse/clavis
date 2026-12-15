@@ -95,10 +95,17 @@ func SnapshotPostgres(ctx context.Context, dsn, dest string) error {
 
 // RestorePostgres loads a dump with psql.
 func RestorePostgres(ctx context.Context, dsn, path string) error {
-	command := exec.CommandContext(ctx, "psql", "--dbname", dsn, "--file", path)
+	// Check the target inside the same transaction used by the restore.
+	const emptyTarget = `DO $$ BEGIN
+		IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname <> 'information_schema' AND left(n.nspname, 3) <> 'pg_')
+		THEN RAISE EXCEPTION 'restore target must be an empty database'; END IF;
+	END $$`
+	command := exec.CommandContext(ctx, "psql", "--no-psqlrc", "--set", "ON_ERROR_STOP=1",
+		"--single-transaction", "--dbname", dsn, "--command", emptyTarget, "--file", path)
 	command.Stderr = io.Discard
 	if err := command.Run(); err != nil {
-		return fmt.Errorf("psql: %w (is psql installed?)", err)
+		return fmt.Errorf("psql restore failed: %w (check that psql is installed and the destination is empty)", err)
 	}
 	return nil
 }

@@ -18,7 +18,7 @@ func (s *Store) CreateAuditCheckpoint(ctx context.Context, checkpoint *audit.Che
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO audit_checkpoints
 		(id, org_id, seq, event_hash, signature, public_key, created_at)
-		VALUES (?,?,?,?,?,?,?)`,
+		VALUES (?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING`,
 		checkpoint.ID, checkpoint.OrgID, checkpoint.Seq, checkpoint.EventHash,
 		checkpoint.Signature, checkpoint.PublicKey, formatTime(checkpoint.CreatedAt))
 	if err != nil {

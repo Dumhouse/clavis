@@ -66,7 +66,9 @@ type Config struct {
 
 // AuditConfig controls audit event export.
 type AuditConfig struct {
-	Exporters []AuditExporterConfig `yaml:"exporters"`
+	CheckpointDir      string                `yaml:"checkpoint_dir"`
+	CheckpointInterval Duration              `yaml:"checkpoint_interval"`
+	Exporters          []AuditExporterConfig `yaml:"exporters"`
 }
 
 // AuditExporterConfig describes one external audit destination.
@@ -249,6 +251,7 @@ func Default() *Config {
 			UpdateCheck:        true,
 		},
 		Database: DatabaseConfig{Driver: "sqlite"},
+		Audit:    AuditConfig{CheckpointInterval: Duration(24 * time.Hour)},
 		Backup:   BackupConfig{Interval: Duration(24 * time.Hour), Keep: 7},
 		Keys: KeysConfig{
 			Provider:   "file",
@@ -403,6 +406,7 @@ func applyEnv(c *Config) error {
 	if _, driverSet := os.LookupEnv("CLAVIS_DB_DRIVER"); !driverSet && os.Getenv("CLAVIS_DB_DSN") != "" {
 		c.Database.Driver = "postgres"
 	}
+	setString("CLAVIS_AUDIT_CHECKPOINT_DIR", &c.Audit.CheckpointDir)
 	setString("CLAVIS_BACKUP_DIR", &c.Backup.Dir)
 	setString("CLAVIS_KEY_PROVIDER", &c.Keys.Provider)
 	setString("CLAVIS_ROOT_KEY_FILE", &c.Keys.RootKeyFile)
@@ -503,6 +507,7 @@ func applyEnv(c *Config) error {
 		setDuration("CLAVIS_IDLE_TIMEOUT", &c.Server.IdleTimeout),
 		setDuration("CLAVIS_SHUTDOWN_TIMEOUT", &c.Server.ShutdownTimeout),
 		setDuration("CLAVIS_ACME_DNS_WAIT", &c.Server.TLS.ACMEDNSWait),
+		setDuration("CLAVIS_AUDIT_CHECKPOINT_INTERVAL", &c.Audit.CheckpointInterval),
 		setDuration("CLAVIS_BACKUP_INTERVAL", &c.Backup.Interval),
 		setInt64("CLAVIS_MAX_BODY_BYTES", &c.Server.MaxBodyBytes),
 		setBool("CLAVIS_EMAIL_ENABLED", &c.Email.Enabled),

@@ -336,3 +336,38 @@ func TestDecodeKeyVariants(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestProjectKeyIsolation(t *testing.T) {
+	org := testKey(t)
+	first, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := WrapProjectKey(org, "org", "first", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnwrapProjectKey(org, "org", "second", wrapped); err == nil {
+		t.Fatal("wrapped key accepted under a different project")
+	}
+	firstValueKey, err := DeriveValueKey(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondValueKey, err := DeriveValueKey(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aad := []byte("fixture")
+	ciphertext, err := firstValueKey.Encrypt(1, Secret("fixture"), aad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := secondValueKey.Decrypt(ciphertext, aad); err == nil {
+		t.Fatal("second project decrypted first project's ciphertext")
+	}
+}

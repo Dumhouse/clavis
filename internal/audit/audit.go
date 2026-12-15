@@ -188,11 +188,18 @@ func Seal(prev *Event, event *Event) error {
 // Verify recomputes an entire org chain and reports the first corrupt event.
 // events must be ordered by seq ascending.
 func Verify(events []Event) error {
-	prevHash := genesisHash
+	return VerifyAfter(0, genesisHash, events)
+}
+
+// VerifyAfter validates a chain segment against a known sequence and hash.
+func VerifyAfter(seq int64, prevHash string, events []Event) error {
+	if seq == 0 {
+		prevHash = genesisHash
+	}
 	for i := range events {
 		ev := &events[i]
-		if ev.Seq != int64(i+1) {
-			return fmt.Errorf("audit: event %s has seq %d, want %d", ev.ID, ev.Seq, i+1)
+		if want := seq + int64(i) + 1; ev.Seq != want {
+			return fmt.Errorf("audit: event %s has seq %d, want %d", ev.ID, ev.Seq, want)
 		}
 		if ev.PrevHash != prevHash {
 			return fmt.Errorf("audit: event %s has broken prev_hash at seq %d", ev.ID, ev.Seq)

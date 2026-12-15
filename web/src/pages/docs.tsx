@@ -1,4 +1,5 @@
 import {
+  Archive,
   ArrowLeft,
   ArrowRight,
   BookOpen,
@@ -64,6 +65,7 @@ type DocPage = {
 
 const guideIcons: Record<string, LucideIcon> = {
   start: Rocket,
+  backups: Archive,
   schema: Braces,
   agents: Bot,
   sync: RefreshCw,

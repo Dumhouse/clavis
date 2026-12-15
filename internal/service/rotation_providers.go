@@ -249,6 +249,9 @@ func (s *Service) rotationWebhook(ctx context.Context, config rotationWebhookCon
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return "", fmt.Errorf("rotation webhook returned %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
 	}
+	if payload["action"] != "create" {
+		return "", nil
+	}
 	var result struct {
 		Value string `json:"value"`
 	}

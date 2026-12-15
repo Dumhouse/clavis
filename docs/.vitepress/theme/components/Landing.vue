@@ -224,7 +224,7 @@ const tourIdx = ref(0)
 
 const more = [
   'Encrypted share links', 'Syncs to GitHub, Vercel, AWS, GCP, Netlify, Cloudflare, Vault', 'Importers for Infisical, Doppler, Vault, 1Password, .env',
-  'Kubernetes operator + CSI driver', 'External Secrets webhook', 'OIDC + SAML SSO, SCIM', 'PostgreSQL HA', 'Encrypted scheduled backups',
+  'Kubernetes operator + CSI driver', 'External Secrets webhook', 'OIDC + SAML SSO, SCIM', 'PostgreSQL HA', 'Encrypted scheduled backups', 'Project backup and restore',
   'Secret scanning', 'Offline cache', 'OpenAPI 3.1', 'Command palette',
 ]
 
@@ -418,7 +418,7 @@ const security = [
           <p>SSO, RBAC, approvals, rotation, and dynamic secrets ship in the same Apache-2.0 build as everything else.</p>
         </header>
         <div class="more">
-          <span v-for="m in more" :key="m"><i>✓</i>{{ m }}</span>
+          <span v-for="m in more" :key="m"><i>✓</i><a v-if="m === 'Project backup and restore'" :href="withBase('/backups')">{{ m }}</a><template v-else>{{ m }}</template></span>
         </div>
       </div>
     </section>

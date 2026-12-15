@@ -100,7 +100,7 @@ A per-project "vault mode" where the project key is wrapped to each member's cli
 ## 5. Audit log
 
 - Every authentication event, secret read/write/delete, permission change, export, and settings change is logged. **Secret values are never logged**; key names are logged only as blind-index references plus the encrypted name.
-- **Tamper-evident:** each event stores `hash = SHA-256(prev_hash || canonical(event))` per org. A periodic signed checkpoint (Ed25519 instance key) is written and optionally exported.
+- **Tamper-evident:** each event stores `hash = SHA-256(prev_hash || canonical(event))` per org. The server signs new audit heads at startup and daily by default. Set `audit.checkpoint_interval` or `CLAVIS_AUDIT_CHECKPOINT_INTERVAL` to change the cadence, or set it to `0s` to disable scheduling. Set `audit.checkpoint_dir` (or `CLAVIS_AUDIT_CHECKPOINT_DIR`) to an existing directory on separate storage to export signed checkpoint JSON automatically. The checkpoint list API also returns the complete signed payload. Retain independent copies of checkpoints and the trusted public key outside the database: an attacker who can rewrite the database can otherwise remove checkpoints or replace an unanchored chain.
 - **Exports:** webhook, syslog, Splunk HEC, Datadog, Elastic/OpenSearch, and S3. Formats are JSON or CEF. Exporters run asynchronously with bounded queues, so a slow destination cannot block writes. Retention is configurable and unlimited by default.
 
 ```yaml

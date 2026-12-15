@@ -24,3 +24,14 @@ BASE_URL=http://127.0.0.1:8080 TOKEN=clv_mt_... ORG=acme PROJECT=web-app ENV=dev
 The read endpoint returns key names only; no values are decrypted. Run against a
 dedicated Postgres-backed instance and record hardware, latency percentiles, and
 error rate in the milestone results.
+
+For a local SQLite smoke measurement of process RSS on macOS or Linux, run
+this from the repository root:
+
+```sh
+CLAVIS_TEST_READ_MEMORY=1 go test ./internal/server -run '^TestLocalReadMemory$' -count=1 -v
+```
+
+This reports baseline RSS and the highest sample during 800 reads at eight
+concurrent workers over 100 keys. It includes the Go test harness in the
+process. Use the larger Postgres workload above for deployment sizing.

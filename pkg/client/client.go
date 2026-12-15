@@ -23,12 +23,13 @@ const DefaultUserAgent = "clavis-client/0.1"
 
 // Client talks to one Clavis server.
 type Client struct {
-	baseURL    *url.URL
-	httpClient *http.Client
-	token      string
-	userAgent  string
-	maxRetries int
-	sleep      func(context.Context, time.Duration) error
+	baseURL       *url.URL
+	httpClient    *http.Client
+	token         string
+	userAgent     string
+	maxRetries    int
+	responseLimit int64
+	sleep         func(context.Context, time.Duration) error
 }
 
 // Option configures a Client.
@@ -46,6 +47,11 @@ func WithUserAgent(ua string) Option { return func(c *Client) { c.userAgent = ua
 // WithRetries sets how many times transient failures (429/5xx) are retried.
 func WithRetries(n int) Option { return func(c *Client) { c.maxRetries = n } }
 
+// WithResponseLimit sets the maximum JSON response size.
+func WithResponseLimit(n int64) Option {
+	return func(c *Client) { c.responseLimit = n }
+}
+
 // New validates baseURL and returns a client.
 func New(baseURL string, opts ...Option) (*Client, error) {
 	u, err := url.Parse(baseURL)
@@ -56,11 +62,12 @@ func New(baseURL string, opts ...Option) (*Client, error) {
 		return nil, fmt.Errorf("client: unsupported URL scheme %q", u.Scheme)
 	}
 	c := &Client{
-		baseURL:    u,
-		httpClient: &http.Client{Timeout: 30 * time.Second},
-		userAgent:  DefaultUserAgent,
-		maxRetries: 2,
-		sleep:      sleepCtx,
+		baseURL:       u,
+		httpClient:    &http.Client{Timeout: 30 * time.Second},
+		userAgent:     DefaultUserAgent,
+		maxRetries:    2,
+		responseLimit: 8 << 20,
+		sleep:         sleepCtx,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -125,7 +132,7 @@ func (c *Client) Do(ctx context.Context, method, path string, in, out any) error
 			continue
 		}
 
-		err = decodeResponse(resp, out)
+		err = decodeResponse(resp, out, c.responseLimit)
 		_ = resp.Body.Close()
 		return err
 	}
@@ -167,12 +174,12 @@ func (c *Client) resolve(p string) (string, error) {
 	return c.baseURL.ResolveReference(ref).String(), nil
 }
 
-func decodeResponse(resp *http.Response, out any) error {
+func decodeResponse(resp *http.Response, out any, responseLimit int64) error {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if out == nil || resp.StatusCode == http.StatusNoContent {
 			return nil
 		}
-		if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(out); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, responseLimit)).Decode(out); err != nil {
 			return fmt.Errorf("client: decode response: %w", err)
 		}
 		return nil

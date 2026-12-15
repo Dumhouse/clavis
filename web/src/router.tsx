@@ -34,6 +34,18 @@ const snapshotsRoute = createRoute({
   component: lazyRouteComponent(() => import('@/pages/snapshots'), 'SnapshotsPage'),
 })
 
+const backupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/backups',
+  component: lazyRouteComponent(() => import('@/pages/backups'), 'BackupsPage'),
+})
+
+const projectBackupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$project/backups',
+  component: lazyRouteComponent(() => import('@/pages/backups'), 'BackupsPage'),
+})
+
 const healthRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/health',
@@ -156,6 +168,8 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   projectRoute,
   snapshotsRoute,
+  backupsRoute,
+  projectBackupsRoute,
   healthRoute,
   requestsRoute,
   accessRoute,

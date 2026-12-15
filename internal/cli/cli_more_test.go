@@ -11,9 +11,11 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/dumhouse/clavis/internal/audit"
 	"github.com/dumhouse/clavis/internal/config"
 	"github.com/dumhouse/clavis/internal/crypto"
 	"github.com/dumhouse/clavis/internal/store"
@@ -351,6 +353,18 @@ func TestRotateRootKeyRewrapsOrgsAndMFA(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	checkpoint := &audit.Checkpoint{OrgID: orgID, Seq: 1, EventHash: "fixture", CreatedAt: time.Now().UTC()}
+	oldSigningKey, err := crypto.DeriveAuditSigningKey(oldRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.SignCheckpoint(oldSigningKey, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateAuditCheckpoint(ctx, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+
 	cfg := config.Default()
 	cfg.Database.Path = dbPath
 	cfg.Keys.Provider = "file"
@@ -368,6 +382,14 @@ func TestRotateRootKeyRewrapsOrgsAndMFA(t *testing.T) {
 	if newRoot == oldRoot {
 		t.Fatal("root key did not change")
 	}
+	rotated, err := st.LastAuditCheckpoint(ctx, orgID)
+	if err != nil || rotated == nil {
+		t.Fatalf("checkpoint after root key rotation: %v", err)
+	}
+	if err := audit.VerifyCheckpoint(rotated); err != nil || bytes.Equal(checkpoint.PublicKey, rotated.PublicKey) {
+		t.Fatalf("checkpoint was not re-signed with the rotated key: %v", err)
+	}
+
 	org, err := st.GetOrgByID(ctx, orgID)
 	if err != nil {
 		t.Fatal(err)

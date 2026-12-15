@@ -47,25 +47,26 @@ import (
 
 // Server is the Clavis HTTP server.
 type Server struct {
-	cfg        *config.Config
-	store      *store.Store
-	logger     *slog.Logger
-	rootKey    crypto.Key
-	keyring    *crypto.Keyring
-	auth       *authn.Service
-	svc        *service.Service
-	bus        *events.Bus
-	mailer     email.Sender
-	limiter    *ratelimit.Limiter
-	registry   *authz.Registry
-	metrics    *metrics.Metrics
-	router     chi.Router
-	api        huma.API
-	http       *http.Server
-	webFS      fs.FS
-	awsSTSURL  string
-	instanceID string
-	updates    *updateStatus
+	cfg                *config.Config
+	store              *store.Store
+	logger             *slog.Logger
+	rootKey            crypto.Key
+	keyring            *crypto.Keyring
+	auth               *authn.Service
+	svc                *service.Service
+	bus                *events.Bus
+	mailer             email.Sender
+	limiter            *ratelimit.Limiter
+	registry           *authz.Registry
+	metrics            *metrics.Metrics
+	router             chi.Router
+	api                huma.API
+	http               *http.Server
+	webFS              fs.FS
+	awsSTSURL          string
+	instanceID         string
+	updates            *updateStatus
+	portableBackupBusy chan struct{}
 
 	setupNotice []any // first-run setup log fields, logged once the listener is bound
 }
@@ -499,6 +500,9 @@ func (s *Server) registerRoutes() error {
 	if err := s.registerReauthRoutes(); err != nil {
 		return err
 	}
+	if err := s.registerBackupRoutes(); err != nil {
+		return err
+	}
 	if err := s.registerSnapshotRoutes(); err != nil {
 		return err
 	}
@@ -703,7 +707,11 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 func (s *Server) bodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.Server.MaxBodyBytes)
+			limit := s.cfg.Server.MaxBodyBytes
+			if r.Method == http.MethodPost && r.URL.Path == restorePortablePath {
+				limit = maxPortableRequestBytes
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -770,6 +778,7 @@ func (s *Server) Run(ctx context.Context) error {
 	go s.rotationLoop(ctx)
 	go s.rotationReminderLoop(ctx)
 	go s.backupLoop(ctx)
+	go s.auditCheckpointLoop(ctx)
 	go s.updateLoop(ctx)
 
 	servers := []*http.Server{s.http}
@@ -828,6 +837,23 @@ func serve(srv *http.Server, ln net.Listener, errCh chan<- error) {
 		return
 	}
 	errCh <- nil
+}
+
+func (s *Server) auditCheckpointLoop(ctx context.Context) {
+	interval := s.cfg.Audit.CheckpointInterval.Duration()
+	if interval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		s.svc.CheckpointAuditChains(ctx, s.auditCheckpointRetention())
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Server) rotationReminderLoop(ctx context.Context) {

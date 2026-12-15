@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/dumhouse/clavis/internal/audit"
 )
 
 // OrgKeyRotation is one org's re-wrapped key material.
@@ -22,7 +24,7 @@ type UserMFARotation struct {
 	Enabled    bool
 }
 
-// ListAllOrgs returns every org. Used only by offline key rotation.
+// ListAllOrgs returns every org. Used by instance-wide maintenance.
 func (s *Store) ListAllOrgs(ctx context.Context) ([]Org, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+orgColumns+` FROM orgs ORDER BY created_at`)
 	if err != nil {
@@ -71,7 +73,7 @@ func (s *Store) ListUsersWithMFA(ctx context.Context) ([]User, error) {
 
 // ApplyRootKeyRotation commits all re-wrapped org keys and re-encrypted MFA
 // secrets atomically.
-func (s *Store) ApplyRootKeyRotation(ctx context.Context, orgs []OrgKeyRotation, users []UserMFARotation) error {
+func (s *Store) ApplyRootKeyRotation(ctx context.Context, orgs []OrgKeyRotation, users []UserMFARotation, checkpoints []audit.Checkpoint) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin root key rotation: %w", err)
@@ -88,6 +90,15 @@ func (s *Store) ApplyRootKeyRotation(ctx context.Context, orgs []OrgKeyRotation,
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET mfa_secret_ciphertext = ?, updated_at = ?
 			WHERE id = ?`, user.Ciphertext, now, user.UserID); err != nil {
 			return fmt.Errorf("store: rotate MFA secret %s: %w", user.UserID, err)
+		}
+	}
+	for _, cp := range checkpoints {
+		res, err := tx.ExecContext(ctx, `UPDATE audit_checkpoints SET signature = ?, public_key = ? WHERE id = ?`, cp.Signature, cp.PublicKey, cp.ID)
+		if err != nil {
+			return fmt.Errorf("store: rotate audit checkpoint key: %w", err)
+		}
+		if err := expectOne(res, "rotate audit checkpoint key"); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {

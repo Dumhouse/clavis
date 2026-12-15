@@ -295,3 +295,9 @@ multi-replica setups:
 Terminate TLS at the proxy, forward `X-Forwarded-For`, and keep request body
 limits aligned with `server.max_body_bytes`. Do not strip the `Authorization`
 header or cookies.
+
+### Project backups and browser recovery
+
+Use a [portable archive](./backups) to save current secrets for one project or
+all environments you can back up. Instance operators can use the same guide to
+open the local database recovery interface and verify a full backup offline.

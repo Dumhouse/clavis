@@ -42,16 +42,6 @@ function envClass(type: string) {
         : 'env-production'
 }
 
-function envLabel(type: string) {
-  return type === 'development'
-    ? 'dev'
-    : type === 'preview'
-      ? 'preview'
-      : type === 'staging'
-        ? 'staging'
-        : 'prod'
-}
-
 function sortEnvs(envs: Env[] | null | undefined): Env[] {
   return [...(envs ?? [])].sort((a, b) => (envOrder[a.type] ?? 9) - (envOrder[b.type] ?? 9))
 }
@@ -524,7 +514,7 @@ function ProjectCard({
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
           {envs.map((env) => (
             <span key={env.id} className={cn('env-chip', envClass(env.type))}>
-              {envLabel(env.type)}
+              {env.slug}
             </span>
           ))}
         </div>

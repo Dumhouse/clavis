@@ -32,9 +32,16 @@ type schemaEntryBody struct {
 	Enum        []string        `json:"enum,omitempty" maxItems:"200"`
 }
 
+type environmentSchemaPath struct {
+	Org     string `path:"org"`
+	Project string `path:"project"`
+	Env     string `path:"env"`
+}
+
 type schemaOutput struct {
 	Body struct {
-		Schema []schemaEntryBody `json:"schema"`
+		Schema          []schemaEntryBody `json:"schema"`
+		EnvironmentType string            `json:"environment_type,omitempty"`
 	}
 }
 
@@ -55,6 +62,27 @@ func schemaFromService(entry *service.SchemaEntry) schemaEntryBody {
 }
 
 func (s *Server) registerSchemaRoutes() error {
+	envPath := "/api/v1/orgs/{org}/projects/{project}/environments/{env}/schema"
+	if err := s.registry.Declare(http.MethodGet, envPath, authz.SecretsReadNames, "read schema metadata in an environment"); err != nil {
+		return err
+	}
+	huma.Register(s.api, huma.Operation{
+		OperationID: "get-environment-schema", Method: http.MethodGet, Path: envPath,
+		Summary: "Read schema metadata in an environment", Tags: []string{"schema"},
+	}, func(ctx context.Context, in *environmentSchemaPath) (*schemaOutput, error) {
+		actor, _ := actorFrom(ctx)
+		entries, envType, err := s.svc.EnvironmentSchema(ctx, actor, in.Org, in.Project, in.Env)
+		if err != nil {
+			return nil, s.apiError(ctx, err)
+		}
+		out := &schemaOutput{}
+		out.Body.EnvironmentType = envType
+		for i := range entries {
+			out.Body.Schema = append(out.Body.Schema, schemaFromService(&entries[i]))
+		}
+		return out, nil
+	})
+
 	base := "/api/v1/orgs/{org}/projects/{project}/schema"
 	if err := s.registry.Declare(http.MethodGet, base, authz.ProjectsRead, "read a project's secret schema"); err != nil {
 		return err

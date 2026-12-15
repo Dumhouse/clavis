@@ -53,7 +53,29 @@ func (s *Service) ListSchema(ctx context.Context, actor authz.Actor, orgSlug, pr
 	if err != nil {
 		return nil, err
 	}
-	items, err := s.Store.ListSecretSchema(ctx, project.ID)
+	return s.listSchema(ctx, project.ID)
+}
+
+// EnvironmentSchema exposes only schema metadata through a names-only environment grant.
+func (s *Service) EnvironmentSchema(ctx context.Context, actor authz.Actor, orgSlug, projectSlug, envSlug string) ([]SchemaEntry, string, error) {
+	org, project, env, err := s.resolveEnvironment(ctx, actor, orgSlug, projectSlug, envSlug)
+	if err != nil {
+		return nil, "", err
+	}
+	if err := s.authorizeSecretAccess(actor, org, project, env, authz.SecretsReadNames); err != nil {
+		return nil, "", err
+	}
+	entries, err := s.listSchema(ctx, project.ID)
+	for i := range entries {
+		entry := &entries[i]
+		entry.Example, entry.Pattern, entry.Enum = "", "", nil
+		entry.Required = map[string]bool{env.Type: entry.Required[env.Type]}
+	}
+	return entries, env.Type, err
+}
+
+func (s *Service) listSchema(ctx context.Context, projectID string) ([]SchemaEntry, error) {
+	items, err := s.Store.ListSecretSchema(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}

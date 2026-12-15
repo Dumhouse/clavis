@@ -58,6 +58,14 @@ func runServer(cmd *cobra.Command, opts *Options, configPath, role string) error
 		}
 	}
 
+	if cfg.Database.Driver == "sqlite" {
+		unlock, err := lockInstanceSQLite(ctx, cfg.Database.Path, false)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+
 	var st *store.Store
 	if cfg.Database.Driver == "postgres" {
 		st, err = store.OpenPostgres(ctx, cfg.Database.DSN)
