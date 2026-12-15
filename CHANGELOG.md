@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.1 — 2026-12-15
 
 - `clavis setup` is a guided first run: it signs you in, lets you pick or
   create an organization, project and environment, imports your `.env` files
@@ -73,6 +73,16 @@
 - Concurrent writes of the same secret no longer fail with `500`: the write
   that loses the version race returns `409` with code `stale_write` and a
   re-read-and-retry hint. Stored versions remain gapless.
+
+### Security
+
+- `golang.org/x/net` is 0.64.0 in the CSI driver and operator modules too,
+  fixing GO-2026-7051 and GO-2026-7052 there. The main module, Go 1.27.5 and
+  minimatch 11.0.10 were already updated.
+- The Python SDK is built from a hash-locked `requirements-build.txt` in CI and
+  in the PyPI publish workflow.
+- The SSO and SAML sign-in callbacks set the session and CSRF cookies one at a
+  time. The session cookie was already `HttpOnly`; nothing changes for users.
 
 ## v0.4.0 — 2026-12-02
 
