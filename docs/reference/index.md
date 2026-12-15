@@ -7,7 +7,7 @@ description: "Every clavis command with its flags and examples."
 
 # CLI reference
 
-<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 137 commands in 12 groups.</p>
+<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 140 commands in 12 groups.</p>
 
 <CliSearch />
 
@@ -48,7 +48,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Read, write, generate, version, roll back and override secrets.</p>
 
 <div class="cli-cards">
-<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">9 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
+<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">10 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
 </div>
 
 ## Backups {#backups}
@@ -95,6 +95,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <a class="cli-card" href="./orgs"><span class="cli-card-name"><code>clavis orgs</code><span class="cli-card-meta">2 commands</span></span><span class="cli-card-text">List and create organizations</span></a>
 <a class="cli-card" href="./members"><span class="cli-card-name"><code>clavis members</code><span class="cli-card-meta">4 commands</span></span><span class="cli-card-text">Inspect organization members</span></a>
 <a class="cli-card" href="./identities"><span class="cli-card-name"><code>clavis identities</code><span class="cli-card-meta">3 commands</span></span><span class="cli-card-text">Manage machine and workload identities</span></a>
+<a class="cli-card" href="./ci"><span class="cli-card-name"><code>clavis ci</code><span class="cli-card-meta">1 commands</span></span><span class="cli-card-text">Set up Clavis in CI pipelines</span></a>
 <a class="cli-card" href="./access"><span class="cli-card-name"><code>clavis access</code><span class="cli-card-meta">7 commands</span></span><span class="cli-card-text">Explain, request, approve and review access</span></a>
 <a class="cli-card" href="./audit"><span class="cli-card-name"><code>clavis audit</code><span class="cli-card-meta">1 commands</span></span><span class="cli-card-text">Read the organization audit log</span></a>
 </div>

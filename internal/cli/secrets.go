@@ -67,6 +67,7 @@ func newSecretsCommand(opts *Options) *cobra.Command {
 	cmd.AddCommand(newSecretsGetCommand(opts))
 	cmd.AddCommand(newSecretsSetCommand(opts))
 	cmd.AddCommand(newSecretsRemoveCommand(opts))
+	cmd.AddCommand(newSecretsMoveCommand(opts))
 	cmd.AddCommand(newSecretsHistoryCommand(opts))
 	cmd.AddCommand(newSecretsRollbackCommand(opts))
 	cmd.AddCommand(newSecretsGenerateCommand(opts))
@@ -233,6 +234,9 @@ func newSecretsSetCommand(opts *Options) *cobra.Command {
 				action = "Created"
 			}
 			out.Success("%s %s (v%d) in %s/%s/%s", action, secret.Key, secret.Version, resolved.Org, resolved.Project, resolved.Env)
+			if interactiveTerminal() {
+				out.Info("Wrong environment? Move it with: clavis secrets mv %s --from %s --to <environment>", secret.Key, resolved.Env)
+			}
 			return nil
 		},
 	}
@@ -290,12 +294,23 @@ func upsertSecret(ctx context.Context, c apiClient, resolved *resolvedContext, k
 }
 
 func newSecretsRemoveCommand(opts *Options) *cobra.Command {
-	var yes bool
+	var yes, all, dryRun bool
 	cmd := &cobra.Command{
-		Use:   "rm KEY",
-		Short: "Delete a secret (soft delete, history kept)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "rm [KEY]",
+		Short: "Delete a secret, or every secret in an environment with --all (soft delete, history kept)",
+		Long: "Delete one secret by name, or every secret stored in the environment with --all.\n" +
+			"Deletes are soft: history is kept and `clavis secrets rollback KEY` brings a key back.\n" +
+			"Secrets inherited from another environment are not touched; clear them there.",
+		Example: "  clavis secrets rm DATABASE_URL\n" +
+			"  clavis secrets rm --all --env dev",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case all && len(args) > 0:
+				return fmt.Errorf("pass either a KEY or --all, not both")
+			case !all && len(args) == 0:
+				return fmt.Errorf("pass the KEY to delete, or --all to delete every secret in the environment")
+			}
 			out := opts.output()
 			resolved, err := opts.resolveContext(true)
 			if err != nil {
@@ -304,6 +319,16 @@ func newSecretsRemoveCommand(opts *Options) *cobra.Command {
 			c, err := resolved.newClient()
 			if err != nil {
 				return err
+			}
+			if all {
+				return removeAllSecrets(cmd.Context(), opts, c, resolved, yes, dryRun)
+			}
+			if dryRun {
+				if opts.JSON {
+					return out.PrintJSON(map[string]any{"dry_run": true, "would_delete": []string{args[0]}})
+				}
+				out.Info("Dry run: would delete %s from %s/%s/%s. Nothing was changed.", args[0], resolved.Org, resolved.Project, resolved.Env)
+				return nil
 			}
 			if err := requireProductionConfirmation(cmd.Context(), opts, c, resolved, "delete "+args[0], yes); err != nil {
 				return err
@@ -346,7 +371,92 @@ func newSecretsRemoveCommand(opts *Options) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
+	cmd.Flags().BoolVar(&all, "all", false, "delete every secret in the environment (name it with --env)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would be deleted and change nothing")
 	return cmd
+}
+
+// removeAllSecrets deletes every secret stored in the environment. It lists
+// what it will delete, asks for the environment name to be typed, and keeps
+// going when one delete fails so a single bad key does not leave a half-cleared
+// environment without a report.
+func removeAllSecrets(ctx context.Context, opts *Options, c apiClient, resolved *resolvedContext, yes, dryRun bool) error {
+	out := opts.output()
+	var result secretsListResponse
+	if err := c.Get(ctx, secretsBase(resolved), &result); err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(result.Secrets))
+	for _, secret := range result.Secrets {
+		if !secret.Inherited {
+			keys = append(keys, secret.Key)
+		}
+	}
+	where := fmt.Sprintf("%s/%s/%s", resolved.Org, resolved.Project, resolved.Env)
+	if len(keys) == 0 {
+		if opts.JSON {
+			return out.PrintJSON(map[string]any{"deleted": []string{}, "failed": map[string]string{}})
+		}
+		out.Info("No secrets to delete in %s.", where)
+		return nil
+	}
+	if dryRun {
+		if opts.JSON {
+			return out.PrintJSON(map[string]any{"dry_run": true, "would_delete": keys})
+		}
+		out.Info("Dry run: would delete %d secrets from %s. Nothing was changed.", len(keys), where)
+		for _, key := range keys {
+			out.Info("  %s", key)
+		}
+		return nil
+	}
+	if err := requireProductionConfirmation(ctx, opts, c, resolved, "delete all secrets", yes); err != nil {
+		return err
+	}
+	if !yes {
+		if !interactiveTerminal() {
+			return fmt.Errorf("refusing to delete %d secrets without a terminal to confirm in; pass --yes", len(keys))
+		}
+		out.Warn("This will delete all %d secrets in %s:", len(keys), where)
+		for i, key := range keys {
+			if i == 10 {
+				out.Info("  … and %d more", len(keys)-10)
+				break
+			}
+			out.Info("  %s", key)
+		}
+		out.Info("History is kept, so `clavis secrets rollback KEY` can bring a key back.")
+		line, err := promptLine(fmt.Sprintf("Type the environment name (%q) to confirm: ", resolved.Env))
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(line) != resolved.Env {
+			return fmt.Errorf("confirmation did not match; nothing deleted")
+		}
+	}
+	deleted := make([]string, 0, len(keys))
+	failed := map[string]string{}
+	for _, key := range keys {
+		if err := c.Delete(ctx, secretPath(resolved, key)); err != nil {
+			failed[key] = err.Error()
+			continue
+		}
+		deleted = append(deleted, key)
+	}
+	if opts.JSON {
+		if err := out.PrintJSON(map[string]any{"deleted": deleted, "failed": failed}); err != nil {
+			return err
+		}
+	} else {
+		out.Success("Deleted %d secrets from %s", len(deleted), where)
+		for key, reason := range failed {
+			out.Warn("Could not delete %s: %s", key, reason)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d secrets could not be deleted", len(failed), len(keys))
+	}
+	return nil
 }
 
 func newSecretsHistoryCommand(opts *Options) *cobra.Command {
@@ -601,4 +711,174 @@ func newSecretsOverrideCommand(opts *Options) *cobra.Command {
 	cmd.Flags().BoolVar(&remove, "remove", false, "remove the override and fall back to the shared value")
 	cmd.Flags().StringVar(&comment, "comment", "", "optional note shown in history")
 	return cmd
+}
+
+func newSecretsMoveCommand(opts *Options) *cobra.Command {
+	var from, to string
+	var all, copyOnly, yes, dryRun bool
+	cmd := &cobra.Command{
+		Use:   "mv [KEY...]",
+		Short: "Move secrets to another environment (--copy keeps them in the source)",
+		Long: "Move one or more secrets, or all of them with --all, from one environment to\n" +
+			"another in the same project. Values, kinds and comments are kept. The source\n" +
+			"copy is deleted (history stays, so it can be rolled back) unless you pass --copy.\n" +
+			"Use this to fix secrets added to the wrong environment.",
+		Example: "  clavis secrets mv DATABASE_URL API_KEY --from dev --to prod\n" +
+			"  clavis secrets mv --all --from dev --to prod",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			switch {
+			case to == "":
+				return fmt.Errorf("pass --to ENVIRONMENT, the environment the secrets should end up in")
+			case all && len(args) > 0:
+				return fmt.Errorf("pass either KEYs or --all, not both")
+			case !all && len(args) == 0:
+				return fmt.Errorf("pass the KEYs to move, or --all to move every secret")
+			}
+			out := opts.output()
+			resolved, err := opts.resolveContext(false)
+			if err != nil {
+				return err
+			}
+			if resolved.Org == "" || resolved.Project == "" {
+				return fmt.Errorf("no project context: run `clavis setup` or pass --org and --project")
+			}
+			source := *resolved
+			if from != "" {
+				source.Env = from
+			}
+			if source.Env == to {
+				return fmt.Errorf("the source and target environment are both %q", to)
+			}
+			target := source
+			target.Env = to
+			c, err := resolved.newClient()
+			if err != nil {
+				return err
+			}
+			keys := args
+			if all {
+				var list secretsListResponse
+				if err := c.Get(cmd.Context(), secretsBase(&source), &list); err != nil {
+					return err
+				}
+				keys = nil
+				for _, secret := range list.Secrets {
+					if !secret.Inherited {
+						keys = append(keys, secret.Key)
+					}
+				}
+			}
+			if len(keys) == 0 {
+				out.Info("No secrets to move in %s/%s/%s.", source.Org, source.Project, source.Env)
+				return nil
+			}
+			verb := "move"
+			if copyOnly {
+				verb = "copy"
+			}
+			if dryRun {
+				return previewMove(cmd.Context(), opts, c, &source, &target, keys, verb)
+			}
+			if err := requireProductionConfirmation(cmd.Context(), opts, c, &target, verb+" secrets into", yes); err != nil {
+				return err
+			}
+			if !copyOnly {
+				if err := requireProductionConfirmation(cmd.Context(), opts, c, &source, verb+" secrets out of", yes); err != nil {
+					return err
+				}
+			}
+			if !yes && interactiveTerminal() {
+				ok, err := confirmDefaultYes(fmt.Sprintf("%s %d secrets from %s to %s in %s/%s?", strings.ToUpper(verb[:1])+verb[1:], len(keys), source.Env, target.Env, source.Org, source.Project))
+				if err != nil {
+					return err
+				}
+				if !ok {
+					out.Info("Cancelled.")
+					return nil
+				}
+			}
+			moved := make([]string, 0, len(keys))
+			failed := map[string]string{}
+			for _, key := range keys {
+				var secret secretJSON
+				if err := c.Get(cmd.Context(), secretPath(&source, key)+"?reveal=true&reason=cli&channel=cli", &secret); err != nil {
+					failed[key] = err.Error()
+					continue
+				}
+				if _, _, err := upsertSecret(cmd.Context(), c, &target, key, secret.Value, secret.Kind, secret.Comment, "Moved from "+source.Env, ""); err != nil {
+					failed[key] = err.Error()
+					continue
+				}
+				if !copyOnly {
+					if err := c.Delete(cmd.Context(), secretPath(&source, key)); err != nil {
+						failed[key] = "copied to " + target.Env + " but could not delete from " + source.Env + ": " + err.Error()
+						continue
+					}
+				}
+				moved = append(moved, key)
+			}
+			if opts.JSON {
+				if err := out.PrintJSON(map[string]any{"moved": moved, "failed": failed}); err != nil {
+					return err
+				}
+			} else {
+				past := "Moved"
+				if copyOnly {
+					past = "Copied"
+				}
+				out.Success("%s %d secrets from %s to %s", past, len(moved), source.Env, target.Env)
+				for key, reason := range failed {
+					out.Warn("%s: %s", key, reason)
+				}
+			}
+			if len(failed) > 0 {
+				return fmt.Errorf("%d of %d secrets could not be moved", len(failed), len(keys))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&from, "from", "", "environment to take the secrets from (default: the current --env)")
+	cmd.Flags().StringVar(&to, "to", "", "environment to put the secrets in")
+	cmd.Flags().BoolVar(&all, "all", false, "move every secret stored in the source environment")
+	cmd.Flags().BoolVar(&copyOnly, "copy", false, "copy instead of move: keep the secrets in the source environment")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would move, and what it would overwrite, and change nothing")
+	cmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation")
+	return cmd
+}
+
+// previewMove prints what a move or copy would do without changing anything,
+// marking keys that already exist in the target because they would be
+// overwritten.
+func previewMove(ctx context.Context, opts *Options, c apiClient, source, target *resolvedContext, keys []string, verb string) error {
+	out := opts.output()
+	type plan struct {
+		Key       string `json:"key"`
+		Overwrite bool   `json:"overwrites_existing"`
+	}
+	plans := make([]plan, 0, len(keys))
+	for _, key := range keys {
+		var existing secretJSON
+		err := c.Get(ctx, secretPath(target, key), &existing)
+		var p *problem.Problem
+		switch {
+		case err == nil:
+			plans = append(plans, plan{Key: key, Overwrite: true})
+		case errors.As(err, &p) && p.Status == http.StatusNotFound:
+			plans = append(plans, plan{Key: key})
+		default:
+			return err
+		}
+	}
+	if opts.JSON {
+		return out.PrintJSON(map[string]any{"dry_run": true, "action": verb, "from": source.Env, "to": target.Env, "secrets": plans})
+	}
+	out.Info("Dry run: would %s %d secrets from %s to %s. Nothing was changed.", verb, len(plans), source.Env, target.Env)
+	for _, item := range plans {
+		note := ""
+		if item.Overwrite {
+			note = "   (already in " + target.Env + ", would be overwritten)"
+		}
+		out.Info("  %s%s", item.Key, note)
+	}
+	return nil
 }

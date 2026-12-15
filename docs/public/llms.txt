@@ -1,0 +1,15 @@
+# Clavis
+
+> Open-source secrets management for people, machines and AI agents. Secrets are injected as environment variables with `clavis run`, never written to disk.
+
+## CLI
+
+- [Full CLI reference in one file](https://dumhouse.github.io/clavis/llms-full.txt): every command, flag and example as plain markdown
+- [CLI reference pages](https://dumhouse.github.io/clavis/reference/): one page per command
+- Offline: run `clavis help --all` (or `--all --json`) for the same reference from the installed version
+
+## Start here
+
+- [Quickstart](https://dumhouse.github.io/clavis/quickstart): install, sign in, link a folder, run with secrets
+- [CI and non-interactive use](https://dumhouse.github.io/clavis/ci): machine identities and tokens
+- [AI agents](https://dumhouse.github.io/clavis/agents): MCP server and agent identities

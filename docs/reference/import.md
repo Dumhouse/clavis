@@ -124,7 +124,7 @@ clavis import --provider bitwarden --remote-project "$BWS_PROJECT_ID" \
 <div class="cli-flag" id="flag-token"><dt><code>--token string</code></dt><dd>provider token (or provider-specific environment variable)</dd></div>
 <div class="cli-flag" id="flag-vault-mount"><dt><code>--vault-mount string</code></dt><dd>Vault KV mount <span class="cli-default">Default: <code>secret</code></span></dd></div>
 <div class="cli-flag" id="flag-vault-version"><dt><code>--vault-version int</code></dt><dd>Vault KV version: 1 or 2 <span class="cli-default">Default: <code>2</code></span></dd></div>
-<div class="cli-flag" id="flag-yes"><dt><code>--yes</code></dt><dd>skip production confirmation</dd></div>
+<div class="cli-flag" id="flag-yes"><dt><code>--yes</code></dt><dd>skip confirmation prompts</dd></div>
 </dl>
 
 ## Details

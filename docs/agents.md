@@ -29,10 +29,17 @@ sandbox, which is how MCP clients start stdio servers. For that to hold, no
 agent credential may sit in a file the agent can read. That is why the
 recommended setup below puts no token in the MCP config.
 
+## Teach an agent the CLI
+
+An agent can learn every command from the installed binary: `clavis help --all`
+prints the full reference as plain markdown (`--json` for JSON). The docs site
+publishes the same text as `llms.txt` and `llms-full.txt`. Commands that ask
+questions in a terminal never ask when output is piped, so agents pass flags.
+
 ## Create an agent
 
 ```sh
-clavis identities create claude-code --type agent --project web-app --identity-env '*'
+clavis identities create claude-code --type agent --project web-app --only-env '*'
 clavis agents allow claude-code "go test ./..." "npm test" "pnpm dev"
 ```
 

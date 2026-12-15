@@ -41,7 +41,7 @@ groups:
   - id: access
     title: "Team and access"
     description: "Members, machine identities, just-in-time access, and the audit log."
-    commands: [orgs, members, identities, access, audit]
+    commands: [orgs, members, identities, ci, access, audit]
   - id: sets
     title: "Shared sets"
     description: "Values shared by many projects, such as one Stripe key used by several apps."
@@ -505,10 +505,42 @@ commands:
     related: [secrets history]
 
   "secrets rm":
-    description: "Delete a secret. It is a soft delete: history is kept and the key can be restored from the web app."
+    description: |-
+      Delete a secret. It is a soft delete: history is kept and the key can be
+      restored from the web app or with `clavis secrets rollback`.
+
+      With `--all` it deletes every secret stored in the environment, for
+      example after adding secrets to the wrong one. It lists what it will
+      delete and asks you to type the environment name; production also asks
+      for the project name. In scripts pass `--yes`. Secrets inherited from
+      another environment are left alone, and if some deletes fail the rest
+      still go through and the command exits with an error that names them.
     examples:
       - run: "clavis secrets rm OLD_KEY --yes"
-    related: [secrets set]
+      - title: "Clear an environment"
+        run: "clavis secrets rm --all --env dev"
+      - title: "Clear an environment in a script"
+        run: "clavis secrets rm --all --env dev --yes --json"
+    related: [secrets set, secrets rollback, promote]
+
+  "secrets mv":
+    description: |-
+      Move secrets from one environment to another in the same project, for
+      example after adding them to the wrong one. Values, kinds and comments are
+      kept. The source copy is deleted (history stays, so it can be rolled back)
+      unless you pass `--copy`. Use `--all` to move everything stored in the
+      source environment; secrets inherited from elsewhere are left alone.
+
+      Production on either side asks for the project name, and in a terminal the
+      move asks for a yes first. In scripts pass `--yes`.
+    examples:
+      - title: "Fix secrets added to dev instead of prod"
+        run: "clavis secrets mv --all --from dev --to prod"
+      - title: "Move two keys"
+        run: "clavis secrets mv DATABASE_URL API_KEY --from dev --to prod"
+      - title: "Copy instead of move"
+        run: "clavis secrets mv API_KEY --from dev --to staging --copy"
+    related: [secrets rm, secrets set, promote]
 
   "secrets duplicates":
     description: |-
@@ -880,16 +912,57 @@ commands:
       one, so no long-lived secret sits in CI.
     related: [agents]
 
-  "identities create":
-    description: "Create a machine identity and print its first token (shown once), or set up keyless OIDC trust."
+  ci:
+    description: "Set up Clavis in GitHub Actions or GitLab CI without writing the identity and pipeline config by hand."
+    related: [identities, setup]
+
+  "ci setup":
+    description: |-
+      Create a machine identity for a GitHub Actions or GitLab CI pipeline and
+      print the workflow snippet that uses it, ready to paste.
+
+      By default the identity trusts the pipeline's own short-lived OIDC token
+      for one repository (and, if you name one, one branch), so there is no
+      long-lived secret to store in CI. If the platform can't issue an OIDC
+      token, `--static-token` creates a machine token instead and tells you
+      where to store it. The identity is limited to the linked project and
+      environment, and to the Developer role unless you pass `--role`.
+
+      In a terminal anything you leave out is asked, and the repository is
+      read from your git remote. In scripts pass the CI system and `--repo`.
     examples:
+      - title: "Guided"
+        run: "clavis ci setup"
+      - title: "GitHub Actions, main branch only"
+        run: "clavis ci setup github --repo acme/web --branch main"
+      - title: "Self-hosted GitLab"
+        run: "clavis ci setup gitlab --repo group/project --issuer https://gitlab.example.com"
+      - title: "A token for the CI secret store instead"
+        run: "clavis ci setup github --static-token"
+    related: [identities create, orgs create]
+
+  "identities create":
+    description: |-
+      Create a machine identity and print its first token (shown once), or set
+      up keyless OIDC trust.
+
+      In a terminal, anything you leave out (name, role, project, environment)
+      is asked as a plain question, so `clavis identities create` on its own
+      walks you through it. In scripts and for AI agents nothing is asked: pass
+      the options as flags and use `--json` for machine-readable output. Without
+      `--role` the identity is a Developer; without `--project` and
+      `--only-env` it reaches every project and environment, and tokens
+      last 90 days unless you set `--expires-in-days`.
+    examples:
+      - title: "Guided, in a terminal"
+        run: "clavis identities create"
       - title: "Token for a deploy server"
-        run: "clavis identities create deploy-bot --role Developer --project web-app --identity-env prod"
+        run: "clavis identities create deploy-bot --role Developer --project web-app --only-env prod"
       - title: "GitHub Actions, no stored token"
         run: |-
           clavis identities create github-actions \
             --oidc github --repo acme/web --branch main --gh-environment production \
-            --role Developer --project web-app --identity-env prod
+            --role Developer --project web-app --only-env prod
       - title: "GitLab CI"
         run: |-
           clavis identities create gitlab-ci \
@@ -903,7 +976,7 @@ commands:
         run: |-
           clavis identities create aws-ci --aws-account 123456789012 \
             --aws-arn 'arn:aws:iam::123456789012:role/github-*' \
-            --project web-app --identity-env dev
+            --project web-app --only-env dev
       - title: "Google Cloud service account"
         run: |-
           clavis identities create gcp-deployer \
