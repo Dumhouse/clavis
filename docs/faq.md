@@ -20,8 +20,19 @@ terminal. Upgrade the CLI (`clavis upgrade`). If a program still misbehaves,
 try `clavis run --no-pty COMMAND`.
 
 **Error: no project context: run `clavis init`.**
-The folder isn't linked to a project. Run `clavis init` in it, or pass
+The folder isn't linked to a project. Run `clavis setup` (guided) or
+`clavis init` in it, or pass
 `--org`, `--project` and `--env`.
+
+**Error: Your sign-in to … has expired or was revoked.**
+Run `clavis login` again. If `CLAVIS_TOKEN` is set, the message names it: that
+token was rejected, so create a new one or unset it.
+
+**The CLI says "no route to host" but ping works (macOS).**
+macOS blocks apps from your local network until you allow it. Open System
+Settings → Privacy & Security → Local Network and turn on your terminal app,
+then quit it fully (Cmd+Q) and reopen it. iTerm2 keeps a background process, so
+end its sessions when it asks. `clavis doctor` shows the same hint.
 
 **Error: not logged in to http://localhost:8080.**
 The CLI uses `localhost:8080` when it doesn't know your server. Sign in with

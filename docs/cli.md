@@ -72,7 +72,8 @@ usage, flags and examples. It is generated from the command tree and
 `internal/cli/reference.yaml`, the same source as `clavis <command> --help`,
 so it always matches the binary. Run `make docs-cli` after changing a command.
 
-The everyday loop:
+The first time, `clavis setup` walks you through sign-in, picking or creating
+an organization and project, and adding secrets. After that, the everyday loop:
 
 ```sh
 clavis login --server https://clavis.example.com
@@ -84,6 +85,16 @@ clavis run npm run dev      # your command, with secrets as env vars
 the first word of your command, so `clavis run rails s -p 3001` passes
 `-p 3001` to Rails. Clavis flags go before the command
 (`clavis run --env staging npm start`).
+
+## When something is missing
+
+In a terminal, a command that needs a sign-in or a linked folder offers to fix
+it and then runs again: "You are not signed in to … Sign in now?" or "This
+folder is not linked to a project yet. Set it up now?". Nothing is asked in
+scripts, with `--json`, or when `CLAVIS_TOKEN` is set. `clavis doctor --fix`
+does the same for everything it finds: it offers to sign in, link the folder,
+trust a certificate and install the commit hook, asking before each, then
+checks again.
 
 ## `.clavis.yaml`
 

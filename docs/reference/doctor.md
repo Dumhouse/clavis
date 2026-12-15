@@ -14,7 +14,7 @@ description: "Check this computer's Clavis setup and say how to fix problems"
 <div class="cli-usage">
 
 ```sh
-clavis doctor
+clavis doctor [flags]
 ```
 
 </div>
@@ -61,6 +61,12 @@ clavis doctor --server https://clavis.example.com
 ```sh
 clavis doctor --json
 ```
+
+## Flags
+
+<dl class="cli-flags">
+<div class="cli-flag" id="flag-fix"><dt><code>--fix</code></dt><dd>offer to fix what it can: sign in, link the folder, trust a certificate, install the commit hook (asks before each)</dd></div>
+</dl>
 
 <details class="cli-globals"><summary>Global flags</summary>
 

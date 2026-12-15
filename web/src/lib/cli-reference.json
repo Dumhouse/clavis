@@ -5,6 +5,7 @@
       "title": "Get started",
       "description": "Sign in, link a folder to a project, and check who you are.",
       "commands": [
+        "setup",
         "login",
         "logout",
         "whoami",
@@ -76,6 +77,7 @@
       "title": "Team and access",
       "description": "Members, machine identities, just-in-time access, and the audit log.",
       "commands": [
+        "orgs",
         "members",
         "identities",
         "access",
@@ -1130,7 +1132,7 @@
       "path": "doctor",
       "slug": "doctor",
       "group": "get-started",
-      "usage": "clavis doctor",
+      "usage": "clavis doctor [flags]",
       "summary": "Check this computer's Clavis setup and say how to fix problems",
       "description": "Check this computer's Clavis setup from top to bottom and say how to fix\neach problem: the CLI version and how it was installed, `.clavis.yaml`,\nthe server address and where it came from, whether the server answers,\nits certificate, its version compared with the CLI, the clock, your\nsign-in, and access to the project and environment. It also checks that\n`clavis run` can give consoles (`rails c`, `irb`, `psql`) a terminal, and\nin a git repository whether a pre-commit hook stops secrets from being\ncommitted, and whether the environment's own secrets have gone 90 days\nwithout a change (names and dates only, never values). A token that\ncannot read its own profile, such as a CI token, is accepted if it can\nreach the project.\n\nIn a git repository it also checks `.env` files (and `.envrc`, `*.env`)\nat the repository root, in the current folder and beside `.clavis.yaml`:\nones git would commit, ones it already tracks, and ones that were ever\ncommitted, since a committed key stays in the history. Only file names\nare read. Files you commit on purpose can be listed under\n`committed_env_files` in [`.clavis.yaml`](./clavis-yaml). In CI,\nuntracked files are not reported, because they are usually the ones the\npipeline just wrote.\n\nChecks stop at the first thing that blocks the rest, so the first `✗`\nis the one to fix. It changes nothing and never prints secret values.\nThe exit code is 1 when a check fails, so CI can run it too.",
       "examples": [
@@ -1146,7 +1148,12 @@
           "run": "clavis doctor --json"
         }
       ],
-      "flags": [],
+      "flags": [
+        {
+          "name": "fix",
+          "usage": "offer to fix what it can: sign in, link the folder, trust a certificate, install the commit hook (asks before each)"
+        }
+      ],
       "subcommands": [],
       "related": [
         "whoami",
@@ -1905,7 +1912,7 @@
       "group": "get-started",
       "usage": "clavis init [flags]",
       "summary": "Link this directory to a project",
-      "description": "Link the current folder to an organization, project and default\nenvironment by writing [`.clavis.yaml`](./clavis-yaml). The file holds no\nsecrets, so commit it: everyone on the team then gets the same context.\n\n`init` asks for anything it can't work out, offers to import an existing\n`.env`, and detects how to start your app (`package.json` scripts,\n`bin/rails`, `manage.py`, `artisan`, `go.mod`, `Cargo.toml`, Maven,\nGradle, Docker Compose) so a plain `clavis run` works right away.\n\nRun it again to point the folder at another project or environment.\n`clavis link` is the same command.",
+      "description": "Link the current folder to an organization, project and default\nenvironment by writing [`.clavis.yaml`](./clavis-yaml). The file holds no\nsecrets, so commit it: everyone on the team then gets the same context.\n\n`init` asks for anything it can't work out, lets you create an\norganization or project when none fits, and detects how to start your app (`package.json` scripts,\n`bin/rails`, `manage.py`, `artisan`, `go.mod`, `Cargo.toml`, Maven,\nGradle, Docker Compose) so a plain `clavis run` works right away.\n\nRun it again to point the folder at another project or environment.\n`clavis link` is the same command. For the full first-run walk-through,\nincluding secrets, use [`clavis setup`](./setup).",
       "examples": [
         {
           "title": "Interactive",
@@ -2402,6 +2409,77 @@
       "related": [
         "members mark-rotated",
         "members mark-safe"
+      ]
+    },
+    {
+      "path": "orgs",
+      "slug": "orgs",
+      "group": "access",
+      "usage": "clavis orgs \u003ccommand\u003e",
+      "summary": "List and create organizations",
+      "description": "Organizations group your projects and teammates. List the ones you belong to or create a new one.",
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "orgs create",
+        "orgs ls"
+      ],
+      "related": [
+        "setup",
+        "members"
+      ]
+    },
+    {
+      "path": "orgs create",
+      "slug": "orgs-create",
+      "parent": "orgs",
+      "group": "access",
+      "usage": "clavis orgs create [NAME] [flags]",
+      "summary": "Create an organization and become its owner",
+      "description": "Create an organization and become its owner. The short name used in URLs\nand commands (the slug) is made from the name unless you pass `--slug`.\nWithout a name, a terminal asks for one; in scripts pass it as an argument.",
+      "examples": [
+        {
+          "run": "clavis orgs create \"Acme Inc\""
+        },
+        {
+          "title": "Choose the short name",
+          "run": "clavis orgs create \"Acme Inc\" --slug acme"
+        }
+      ],
+      "flags": [
+        {
+          "name": "slug",
+          "type": "string",
+          "usage": "short name used in URLs and commands (default: made from the name)"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "orgs ls",
+        "setup"
+      ]
+    },
+    {
+      "path": "orgs ls",
+      "slug": "orgs-ls",
+      "parent": "orgs",
+      "group": "access",
+      "usage": "clavis orgs ls",
+      "summary": "List the organizations you belong to",
+      "description": "List the organizations you belong to, with your role in each.",
+      "examples": [
+        {
+          "run": "clavis orgs ls"
+        },
+        {
+          "title": "Machine-readable",
+          "run": "clavis orgs ls --json"
+        }
+      ],
+      "flags": [],
+      "subcommands": [],
+      "related": [
+        "orgs create"
       ]
     },
     {
@@ -3661,6 +3739,38 @@
       "related": [],
       "aliases": [
         "import"
+      ]
+    },
+    {
+      "path": "setup",
+      "slug": "setup",
+      "group": "get-started",
+      "usage": "clavis setup [flags]",
+      "summary": "Guided setup: sign in, pick or create a project, add secrets",
+      "description": "Guided first-time setup in one command. It signs you in if needed,\nlets you pick or create an organization, project and environment, writes\n[`.clavis.yaml`](./clavis-yaml), imports your `.env` files or lets you type\nsecrets in, and offers a git hook that blocks commits containing secrets.\n\nEvery step skips itself when it is already done, so you can run it again\nany time. If the server can't be reached, it says why and lets you try\nanother address. `clavis login` offers to continue into setup when you\nsign in from a folder that is not linked yet.\n\nSetup asks questions, so it needs a terminal. In scripts use\n[`login`](./login), [`init`](./init) and [`import`](./import).",
+      "examples": [
+        {
+          "title": "Set up this folder",
+          "run": "clavis setup"
+        },
+        {
+          "title": "Name the new project up front",
+          "run": "clavis setup --project-name \"Web app\""
+        }
+      ],
+      "flags": [
+        {
+          "name": "project-name",
+          "type": "string",
+          "usage": "name for a new project, skipping the question"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "login",
+        "init",
+        "import",
+        "doctor"
       ]
     },
     {
