@@ -336,6 +336,15 @@ func (s *Service) UpdateEnvironment(ctx context.Context, actor authz.Actor, orgS
 		if name == "" || len(name) > 100 {
 			return nil, fmt.Errorf("%w: environment name is required", ErrValidation)
 		}
+		if !strings.EqualFold(name, env.Name) {
+			envs, err := s.Store.ListEnvironments(ctx, project.ID)
+			if err != nil {
+				return nil, err
+			}
+			if err := checkEnvNameUnique(envs, env.ID, name); err != nil {
+				return nil, err
+			}
+		}
 		env.Name = name
 	}
 	if patch.Type != nil {
@@ -589,6 +598,9 @@ func (s *Service) CreateEnvironment(ctx context.Context, actor authz.Actor, orgS
 	if err != nil {
 		return nil, err
 	}
+	if err := checkEnvNameUnique(envs, "", name); err != nil {
+		return nil, err
+	}
 	color := envColor(envType)
 	env := &store.Environment{
 		ID:          uuid.NewString(),
@@ -616,6 +628,18 @@ func (s *Service) CreateEnvironment(ctx context.Context, actor authz.Actor, orgS
 		s.Logger.Error("audit env.create failed", "env_id", env.ID, "error", err)
 	}
 	return env, nil
+}
+
+// checkEnvNameUnique rejects a name already used (case-insensitively) by
+// another environment in the same project. Slugs are unique via a DB index.
+func checkEnvNameUnique(envs []store.Environment, selfID, name string) error {
+	name = strings.TrimSpace(name)
+	for _, e := range envs {
+		if e.ID != selfID && strings.EqualFold(strings.TrimSpace(e.Name), name) {
+			return fmt.Errorf("%w: an environment named %q already exists in this project", ErrConflict, name)
+		}
+	}
+	return nil
 }
 
 func validEnvType(t string) bool {
