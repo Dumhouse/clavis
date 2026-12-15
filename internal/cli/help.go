@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -41,14 +42,15 @@ var startHere = [][2]string{
 
 func newHelpCommand(opts *Options) *cobra.Command {
 	var search string
-	var tour bool
+	var tour, all bool
 	cmd := &cobra.Command{
 		Use:   "help [COMMAND]",
 		Short: "Find a command and see how to use it",
 		Long: "Without arguments in a terminal, opens a full-screen browser: type to search, " +
 			"←/→ for groups, Enter to open a command, then copy or run its examples. " +
 			"`clavis help COMMAND` shows one command; " +
-			"`--search WORD` lists every command that mentions WORD; `--tour` walks you through the first run.",
+			"`--search WORD` lists every command that mentions WORD; `--tour` walks you through the first run. " +
+			"`--all` prints the whole reference as plain markdown (with `--json`, as JSON), for AI assistants and scripts.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if tour {
 				if !interactiveTerminal() {
@@ -63,6 +65,15 @@ func newHelpCommand(opts *Options) *cobra.Command {
 			}
 			out := opts.output()
 			w := cmd.OutOrStdout()
+			if all {
+				if opts.JSON {
+					encoder := json.NewEncoder(w)
+					encoder.SetIndent("", "  ")
+					return encoder.Encode(ref)
+				}
+				_, err := io.WriteString(w, renderPlainReference(ref))
+				return err
+			}
 			query := strings.TrimSpace(search)
 			if query == "" && len(args) > 0 {
 				if found, rest, err := root.Find(args); err == nil && found != root && len(rest) == 0 {
@@ -80,6 +91,7 @@ func newHelpCommand(opts *Options) *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "print every command, flag and example as plain markdown (use --json for JSON)")
 	cmd.Flags().BoolVar(&tour, "tour", false, "walk through sign-in, link, store, run and doctor, checking each step")
 	cmd.Flags().StringVarP(&search, "search", "s", "", "list commands that mention this word")
 	return cmd

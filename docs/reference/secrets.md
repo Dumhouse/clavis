@@ -31,8 +31,9 @@ Every write creates a new version, so nothing is lost.
 <a class="cli-card" href="./secrets-get"><span class="cli-card-name"><code>clavis secrets get</code></span><span class="cli-card-text">Print one secret value</span></a>
 <a class="cli-card" href="./secrets-history"><span class="cli-card-name"><code>clavis secrets history</code></span><span class="cli-card-text">Show version history</span></a>
 <a class="cli-card" href="./secrets-ls"><span class="cli-card-name"><code>clavis secrets ls</code></span><span class="cli-card-text">List secret keys</span></a>
+<a class="cli-card" href="./secrets-mv"><span class="cli-card-name"><code>clavis secrets mv</code></span><span class="cli-card-text">Move secrets to another environment (--copy keeps them in the source)</span></a>
 <a class="cli-card" href="./secrets-override"><span class="cli-card-name"><code>clavis secrets override</code></span><span class="cli-card-text">Set or remove a personal override (non-production only)</span></a>
-<a class="cli-card" href="./secrets-rm"><span class="cli-card-name"><code>clavis secrets rm</code></span><span class="cli-card-text">Delete a secret (soft delete, history kept)</span></a>
+<a class="cli-card" href="./secrets-rm"><span class="cli-card-name"><code>clavis secrets rm</code></span><span class="cli-card-text">Delete a secret, or every secret in an environment with --all (soft delete, history kept)</span></a>
 <a class="cli-card" href="./secrets-rollback"><span class="cli-card-name"><code>clavis secrets rollback</code></span><span class="cli-card-text">Create a new version from an old one</span></a>
 <a class="cli-card" href="./secrets-set"><span class="cli-card-name"><code>clavis secrets set</code></span><span class="cli-card-text">Create or update a secret (VALUE omitted prompts, - reads stdin)</span></a>
 </div>

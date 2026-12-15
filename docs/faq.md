@@ -28,6 +28,11 @@ The folder isn't linked to a project. Run `clavis setup` (guided) or
 Run `clavis login` again. If `CLAVIS_TOKEN` is set, the message names it: that
 token was rejected, so create a new one or unset it.
 
+**I added secrets to the wrong environment.**
+`clavis secrets mv --all --from dev --to prod` moves them; add `--copy` to keep
+the originals. `clavis secrets rm --all --env dev` empties an environment. See
+[Fixing a wrong environment](./cli#fixing-a-wrong-environment).
+
 **The CLI says "no route to host" but ping works (macOS).**
 macOS blocks apps from your local network until you allow it. Open System
 Settings → Privacy & Security → Local Network and turn on your terminal app,

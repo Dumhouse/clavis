@@ -1,0 +1,3412 @@
+# Clavis CLI reference
+
+Clavis is an open-source secrets manager. Commands that take a project use
+`.clavis.yaml` in the folder (written by `clavis setup` or `clavis init`), or the
+global flags below. Add `--json` to most commands for machine-readable output.
+Commands that ask questions only do so in a terminal; in scripts pass flags.
+
+## Global flags
+
+- `--debug`: enable debug logging
+- `--env string`: environment slug
+- `--json`: output machine-readable JSON
+- `--org string`: organization slug
+- `--overlay string`: tenant/region overlay slug
+- `--path string`: folder path (default /)
+- `--project string`: project slug
+- `--server string`: Clavis server URL (default: from .clavis.yaml or saved login)
+- `-h, --help`: help for any command
+
+## Get started
+
+Sign in, link a folder to a project, and check who you are.
+
+### clavis doctor
+
+Usage: `clavis doctor [flags]`
+
+Check this computer's Clavis setup from top to bottom and say how to fix
+each problem: the CLI version and how it was installed, `.clavis.yaml`,
+the server address and where it came from, whether the server answers,
+its certificate, its version compared with the CLI, the clock, your
+sign-in, and access to the project and environment. It also checks that
+`clavis run` can give consoles (`rails c`, `irb`, `psql`) a terminal, and
+in a git repository whether a pre-commit hook stops secrets from being
+committed, and whether the environment's own secrets have gone 90 days
+without a change (names and dates only, never values). A token that
+cannot read its own profile, such as a CI token, is accepted if it can
+reach the project.
+
+In a git repository it also checks `.env` files (and `.envrc`, `*.env`)
+at the repository root, in the current folder and beside `.clavis.yaml`:
+ones git would commit, ones it already tracks, and ones that were ever
+committed, since a committed key stays in the history. Only file names
+are read. Files you commit on purpose can be listed under
+`committed_env_files` in [`.clavis.yaml`](./clavis-yaml). In CI,
+untracked files are not reported, because they are usually the ones the
+pipeline just wrote.
+
+Checks stop at the first thing that blocks the rest, so the first `✗`
+is the one to fix. It changes nothing and never prints secret values.
+The exit code is 1 when a check fails, so CI can run it too.
+
+Flags:
+
+- `--fix`: offer to fix what it can: sign in, link the folder, trust a certificate, install the commit hook (asks before each)
+
+```sh
+clavis doctor
+```
+
+For another server:
+
+```sh
+clavis doctor --server https://clavis.example.com
+```
+
+For scripts and bug reports:
+
+```sh
+clavis doctor --json
+```
+
+### clavis init
+
+Usage: `clavis init [flags]`
+
+Aliases: link
+
+Link the current folder to an organization, project and default
+environment by writing [`.clavis.yaml`](./clavis-yaml). The file holds no
+secrets, so commit it: everyone on the team then gets the same context.
+
+`init` asks for anything it can't work out, lets you create an
+organization or project when none fits, and detects how to start your app (`package.json` scripts,
+`bin/rails`, `manage.py`, `artisan`, `go.mod`, `Cargo.toml`, Maven,
+Gradle, Docker Compose) so a plain `clavis run` works right away.
+
+Run it again to point the folder at another project or environment.
+`clavis link` is the same command. For the full first-run walk-through,
+including secrets, use [`clavis setup`](./setup).
+
+Flags:
+
+- `--project-name string`: create a project with this name if none exist
+
+Interactive:
+
+```sh
+clavis init
+```
+
+Non-interactive:
+
+```sh
+clavis init --org acme --project web-app --env dev
+```
+
+Create the project too:
+
+```sh
+clavis init --project-name "Web app"
+```
+
+Switch this folder to staging:
+
+```sh
+clavis init --project web-app --env staging
+```
+
+### clavis login
+
+Usage: `clavis login [flags]`
+
+Sign in with your browser. Clavis shows a short code, opens the approval
+page, and saves the token in the OS keychain (or in the file named by
+`CLAVIS_CREDENTIAL_FILE`). The server is remembered, so later commands
+don't need `--server`.
+
+On a machine without a browser (SSH session, container), pass
+`--no-browser` and open the printed link on any other device.
+
+If the server uses a self-signed certificate (`CLAVIS_TLS=self-signed`,
+common on a LAN), `login` shows the certificate's fingerprint and asks
+whether to trust it. The answer is remembered for this server, so you
+are asked once per computer. See [`clavis trust`](./trust).
+
+Flags:
+
+- `--no-browser`: do not open the browser automatically
+
+Sign in to your server:
+
+```sh
+clavis login --server https://clavis.example.com
+```
+
+Sign in from an SSH session:
+
+```sh
+clavis login --server https://clavis.example.com --no-browser
+```
+
+In CI and other automation, don't log in: set `CLAVIS_TOKEN` to a machine
+token instead. See [environment variables](./environment-variables).
+
+### clavis logout
+
+Usage: `clavis logout`
+
+Revoke the saved session on the server and delete the local credential.
+
+```sh
+clavis logout
+```
+
+### clavis prompt
+
+Usage: `clavis prompt [flags]`
+
+Print the linked project and environment as a short word, such as
+`web:dev`, for your shell prompt. Production environments print as
+`web:PRODUCTION!` so a risky terminal stands out. It reads only
+`.clavis.yaml`, never calls the server, and prints nothing outside a
+linked folder, so it is fast enough to run on every prompt.
+
+`--shell bash`, `zsh` or `fish` prints the lines to add to your startup
+file.
+
+Flags:
+
+- `--shell string`: print the lines to add to your shell's startup file: bash, zsh or fish
+
+```sh
+clavis prompt
+```
+
+Set up zsh:
+
+```sh
+clavis prompt --shell zsh
+```
+
+### clavis setup
+
+Usage: `clavis setup [flags]`
+
+Guided first-time setup in one command. It signs you in if needed,
+lets you pick or create an organization, project and environment, writes
+[`.clavis.yaml`](./clavis-yaml), imports your `.env` files or lets you type
+secrets in, and offers a git hook that blocks commits containing secrets.
+
+Every step skips itself when it is already done, so you can run it again
+any time. If the server can't be reached, it says why and lets you try
+another address. `clavis login` offers to continue into setup when you
+sign in from a folder that is not linked yet.
+
+Setup asks questions, so it needs a terminal. In scripts use
+[`login`](./login), [`init`](./init) and [`import`](./import).
+
+Flags:
+
+- `--project-name string`: name for a new project, skipping the question
+
+Set up this folder:
+
+```sh
+clavis setup
+```
+
+Name the new project up front:
+
+```sh
+clavis setup --project-name "Web app"
+```
+
+### clavis trust
+
+Usage: `clavis trust <command>`
+
+Decide which self-signed server certificates this computer accepts.
+Certificates from a public authority (Let's Encrypt, your company CA in
+the system store) need nothing here.
+
+The first time the CLI meets a self-signed server, it shows the
+certificate's SHA-256 fingerprint and asks you to trust it, like SSH does
+with a new host. The answer is pinned to the server's public key, so it
+survives the yearly certificate renewal and a change of the server's
+address. If the key ever changes, the CLI stops with a warning and asks
+you to type `trust` to accept the new one.
+
+Compare the fingerprint with the one the server prints
+(`docker exec clavis clavis admin tls-info`) or with the one an admin
+sent you.
+
+Trust a LAN server:
+
+```sh
+clavis trust add https://192.168.1.20
+```
+
+Trust without a prompt (scripts, onboarding docs):
+
+```sh
+clavis trust add https://192.168.1.20 --fingerprint 9E:1C:…:F9
+```
+
+```sh
+clavis trust ls
+```
+
+Other ways to trust a server, for automation:
+
+- `CLAVIS_SERVER_FINGERPRINT`: the expected SHA-256 of the certificate or its public key. Nothing is saved.
+- `CLAVIS_CA_CERT`: a PEM file (or a list of them) with your own CA, added to the system roots.
+- `CLAVIS_TRUST_FILE`: where pins are stored, instead of `trusted-servers.json` in the config folder.
+
+To avoid the question entirely, give the server a real certificate: with
+a domain you control, set `CLAVIS_ACME_DNS` and the server gets one from
+Let's Encrypt even on a private network.
+
+### clavis trust add
+
+Usage: `clavis trust add [SERVER] [flags]`
+
+Connect to the server, show its certificate (subject, expiry, SHA-256
+fingerprint) and ask whether to trust it. Without an argument it uses
+the server from `--server` or `.clavis.yaml`.
+
+With `--fingerprint`, nothing is asked: the certificate is trusted if it
+matches, and refused otherwise. Both the certificate fingerprint and the
+public key fingerprint are accepted, with or without colons.
+
+If the certificate is already trusted (by the system or by an earlier
+pin), `trust add` says so and changes nothing.
+
+Flags:
+
+- `--fingerprint string`: expected SHA-256 of the certificate or its public key; trusts without asking
+
+```sh
+clavis trust add https://192.168.1.20
+```
+
+Non-interactive:
+
+```sh
+clavis trust add clavis.lan --fingerprint 9e1c…f9
+```
+
+In a script without a terminal, `trust add` without `--fingerprint` fails and prints the fingerprint to check, instead of trusting blindly.
+
+### clavis trust ls
+
+Usage: `clavis trust ls`
+
+List the servers whose self-signed certificates this computer trusts, with the fingerprint, the certificate's expiry and when it was trusted.
+
+```sh
+clavis trust ls
+```
+
+```sh
+clavis trust ls --json
+```
+
+### clavis trust rm
+
+Usage: `clavis trust rm SERVER`
+
+Forget a trusted server. The next connection asks again.
+
+```sh
+clavis trust rm https://192.168.1.20
+```
+
+### clavis unlink
+
+Usage: `clavis unlink`
+
+Delete `.clavis.yaml` from this folder. Nothing changes on the server.
+
+```sh
+clavis unlink
+```
+
+### clavis whoami
+
+Usage: `clavis whoami`
+
+Show the signed-in user, the server, and the organizations you belong to.
+
+```sh
+clavis whoami
+```
+
+Machine-readable:
+
+```sh
+clavis whoami --json
+```
+
+## Run and export
+
+Give secrets to your app: run it with them, open a shell, write files, generate typed config, or share one value.
+
+### clavis codegen
+
+Usage: `clavis codegen [flags]`
+
+Generate a typed config loader from the project [schema](./schema), so
+your app fails at startup with a clear message when a key is missing or
+malformed.
+
+Flags:
+
+- `--lang string`: ts, go, python, or rust (default ts)
+- `--name string`: generated type/class name (default Config)
+- `-o, --out string`: output file (default stdout)
+- `--package string`: Go package name (default config)
+
+TypeScript (zod):
+
+```sh
+clavis codegen --lang ts -o src/config.ts
+```
+
+Go:
+
+```sh
+clavis codegen --lang go --package config -o internal/config/config.go
+```
+
+Python (pydantic):
+
+```sh
+clavis codegen --lang python -o app/config.py
+```
+
+Rust:
+
+```sh
+clavis codegen --lang rust -o src/config.rs
+```
+
+- TypeScript exports a zod schema, the inferred type and `loadConfig`.
+- Go exports a struct, `Load`, `LoadFor(envType)` and `LoadFrom(environ)`.
+- Python exports a pydantic `Config` and `load_config`.
+- Rust exports a struct, `load`, `load_for(env_type)` and `load_from(environ, env_type)`.
+
+Loaders parse env-style strings: integers become numbers, booleans accept
+`true/false/1/0/yes/no`, JSON fields are decoded, enums and patterns are
+checked. Keys required in any environment type are required fields.
+
+The Rust output uses only the standard library, so it keeps JSON fields as
+raw strings and does not enforce schema patterns.
+
+### clavis export
+
+Usage: `clavis export [flags]`
+
+Write an environment's resolved values in another format: a `.env`
+file, a Docker env-file, JSON, YAML, shell `export` lines, or a
+Kubernetes Secret manifest. Exports are audited.
+
+Flags:
+
+- `--format string`: dotenv, json, yaml, shell, docker, k8s, or github-env (CI job environment on GitHub, Forgejo and Gitea) (default dotenv)
+- `-o, --out string`: output file (default stdout, - for stdout)
+- `--variables-only`: export only variables (no read-values permission needed)
+
+Dotenv to stdout:
+
+```sh
+clavis export
+```
+
+Docker env-file:
+
+```sh
+clavis export --format docker > .env
+```
+
+Kubernetes Secret:
+
+```sh
+clavis export --env production --format k8s > secret.yaml
+```
+
+Load into the current shell:
+
+```sh
+eval "$(clavis export --format shell)"
+```
+
+Only non-secret variables (needs no read-values permission):
+
+```sh
+clavis export --variables-only
+```
+
+Into a CI job (GitHub, Forgejo, Gitea Actions):
+
+```sh
+clavis export --env prod --format github-env
+```
+
+Formats: `dotenv`, `docker`, `json`, `yaml`, `shell`, `k8s`, `github-env`.
+Prefer `clavis run` where you can: it writes nothing to disk.
+
+`github-env` appends every key to the job's `$GITHUB_ENV` file, so later
+steps see them as environment variables, and masks secret values in the
+job log. Multi-line values are kept. The Clavis action runs this for you;
+see [Forgejo and Gitea Actions](https://dumhouse.github.io/clavis/guides/forgejo-actions-secrets).
+
+### clavis run
+
+Usage: `clavis run [flags] [COMMAND [ARGS...]]`
+
+Start your app with the environment's secrets as environment variables.
+Clavis starts the command itself, so you keep one terminal; anything the
+command prints is masked, so secret values don't end up in logs.
+
+Clavis flags go **before** the command. Everything from the first word of
+the command on belongs to your command, so `--` is optional:
+`clavis run rails s -p 3001` passes `-p 3001` to Rails.
+
+Without a command, `clavis run` starts the `run:` command saved in
+[`.clavis.yaml`](./clavis-yaml). `clavis init` fills it in when it
+recognizes the project.
+
+In a terminal, interactive programs such as `rails c`, `irb` or `psql`
+work normally: the command runs on a pseudo-terminal (a ConPTY on Windows
+10 version 1809 and later), so it draws its
+prompt, colors and line editing, and its output is still masked. In
+scripts and CI the command's output is piped instead. Use `--no-pty`
+to force pipes in a terminal.
+
+Flags:
+
+- `--mount`: write file secrets to a private temp directory and expose their paths as env vars
+- `--no-mask`: disable output masking (dangerous)
+- `--no-pty`: in a terminal, run the command on pipes instead of a pseudo-terminal (no prompts, colors or line editing for interactive programs)
+- `--reveal strings`: show these keys' values in the output while masking the rest (terminal only), e.g. --reveal SIDEKIQ_WEB_PASSWORD
+- `--watch`: restart the command when the environment's secrets change
+
+A Rails console with secrets:
+
+```sh
+clavis run rails c
+```
+
+Show one value in a console, keep the rest masked:
+
+```sh
+clavis run --reveal SIDEKIQ_WEB_PASSWORD rails c
+```
+
+Read real values in a console, on your own screen:
+
+```sh
+clavis run --no-mask rails c
+```
+
+Run the command saved in .clavis.yaml:
+
+```sh
+clavis run
+```
+
+Node.js:
+
+```sh
+clavis run npm run dev
+```
+
+Rails, with its own flags:
+
+```sh
+clavis run rails s -p 3001
+```
+
+Django:
+
+```sh
+clavis run python manage.py runserver
+```
+
+Use another environment:
+
+```sh
+clavis run --env staging npm start
+```
+
+Restart when a secret changes:
+
+```sh
+clavis run --watch pnpm dev
+```
+
+File secrets become private temporary files:
+
+```sh
+clavis run --mount ./start.sh
+```
+
+Use -- when your command itself starts with a dash:
+
+```sh
+clavis run -- -my-tool --flag
+```
+
+- **Masking** replaces injected values in the command's output with
+  `••••••`, in a console too: `ENV['API_KEY']` prints `"••••••"`, though
+  your code still gets the real value. It protects logs and screen
+  shares; it is not a security boundary. Put `--no-mask` before the
+  command to see real values, for example to debug in `rails c`. Only do
+  that on your own screen: values print in clear text, so keep it out of
+  screen shares, recordings and pasted output. To show only some keys,
+  use `--reveal KEY` (repeat it or separate keys with commas): those
+  values print in clear text and everything else stays masked. It only
+  works when the output is your own terminal. To read a single value
+  without a console, `clavis secrets get KEY` is enough. More in
+  [Consoles and masking](../guides/consoles-and-masking).
+- **`--watch`** listens for changes and restarts the command with fresh
+  values whenever this environment's secrets change.
+- **`--mount`** writes `file` secrets to a `0700` temporary directory as
+  `0600` files, puts each file's path in the variable, and removes the
+  directory when the command exits.
+- **Offline:** with `cache: true` in `.clavis.yaml`, the last values are
+  used for up to 24 hours when the server is unreachable. See
+  [offline cache](./offline-cache).
+- `clavis run` exits with your command's exit code.
+
+### clavis share
+
+Usage: `clavis share KEY [flags]`
+
+Create a one-time link for a single secret, for handing a value to a
+person. The value is encrypted on your machine; only ciphertext is
+uploaded and the key stays in the link's `#fragment`, which never
+reaches the server.
+
+Flags:
+
+- `--password string`: optional password required to claim
+- `--prompt-password`: prompt for a password
+- `--ttl duration`: link lifetime (1h–720h) (default 24h)
+- `--views int`: maximum claims (1–100) (default 1)
+
+```sh
+clavis share DATABASE_URL
+```
+
+Valid for 2 hours and 3 views:
+
+```sh
+clavis share API_KEY --ttl 2h --views 3
+```
+
+Also require a password:
+
+```sh
+clavis share API_KEY --prompt-password
+```
+
+The server enforces expiry, view limits and the optional password. Share links are for people, not automation.
+
+### clavis shell
+
+Usage: `clavis shell`
+
+Open an interactive subshell with the environment's secrets exported and
+a colored prompt that shows the environment. Values are not masked, so
+use it only in a terminal you trust. Type `exit` to leave.
+
+```sh
+clavis shell
+```
+
+```sh
+clavis shell --env staging
+```
+
+## Secrets
+
+Read, write, generate, version, roll back and override secrets.
+
+### clavis secrets
+
+Usage: `clavis secrets <command>`
+
+Work with the secrets of the linked project and environment. Use the
+global `--env`, `--project` and `--path` flags to target something else.
+Every write creates a new version, so nothing is lost.
+
+```sh
+clavis secrets ls
+```
+
+```sh
+clavis secrets set STRIPE_KEY
+```
+
+```sh
+clavis --env production secrets get DATABASE_URL
+```
+
+### clavis secrets duplicates
+
+Usage: `clavis secrets duplicates [flags]`
+
+Find secrets that share a value. It reports two kinds: different keys
+in one environment holding the same value (one credential copied under
+two names), and the same key holding the same value in several
+environments, which is flagged when production shares a value with a
+non-production environment, because a leak in dev would then expose
+production.
+
+Only secrets of kind `secret` with at least 6 characters are compared,
+so settings such as `true` or `3000` do not show up. Values are fetched
+(the read is audited) and compared on your computer; they are never
+printed, and neither is anything derived from them.
+
+Flags:
+
+- `--only-env string`: look only inside this environment (skips the cross-environment check)
+
+```sh
+clavis secrets duplicates
+```
+
+Only inside one environment:
+
+```sh
+clavis secrets duplicates --only-env production
+```
+
+```sh
+clavis secrets duplicates --json
+```
+
+### clavis secrets generate
+
+Usage: `clavis secrets generate KEY [flags]`
+
+Generate a random value and store it, without the value ever passing through your clipboard.
+
+Flags:
+
+- `--kind string`: secret, variable, or file (default secret)
+- `--length int`: length for password/apikey/hex/base64 types (default 32)
+- `--message string`: why this changed (default Generated)
+- `--type string`: password, apikey, hex, base64, uuid, jwt, ed25519, or rsa (default password)
+- `--yes`: skip production confirmation
+
+```sh
+clavis secrets generate SESSION_KEY --type password --length 48
+```
+
+```sh
+clavis secrets generate RELEASE_ID --type uuid
+```
+
+Types: `password`, `apikey`, `hex`, `base64`, `uuid`.
+
+### clavis secrets get
+
+Usage: `clavis secrets get KEY [flags]`
+
+Print one value, for use in scripts. The read is audited.
+
+Flags:
+
+- `--reveal`: print the decrypted value (default true)
+
+```sh
+clavis secrets get DATABASE_URL
+```
+
+In a script:
+
+```sh
+psql "$(clavis secrets get DATABASE_URL)"
+```
+
+### clavis secrets history
+
+Usage: `clavis secrets history KEY`
+
+Show every version of a key with who changed it, when, and the change message. Values are not shown.
+
+```sh
+clavis secrets history DATABASE_URL
+```
+
+### clavis secrets ls
+
+Usage: `clavis secrets ls [flags]`
+
+List keys with their kind and last change. Values stay hidden unless you pass `--reveal`, which is audited.
+
+Flags:
+
+- `--reveal`: decrypt values (requires secrets:read-values, audited)
+
+```sh
+clavis secrets ls
+```
+
+```sh
+clavis secrets ls --reveal
+```
+
+```sh
+clavis secrets ls --json
+```
+
+### clavis secrets mv
+
+Usage: `clavis secrets mv [KEY...] [flags]`
+
+Move secrets from one environment to another in the same project, for
+example after adding them to the wrong one. Values, kinds and comments are
+kept. The source copy is deleted (history stays, so it can be rolled back)
+unless you pass `--copy`. Use `--all` to move everything stored in the
+source environment; secrets inherited from elsewhere are left alone.
+
+Production on either side asks for the project name, and in a terminal the
+move asks for a yes first. In scripts pass `--yes`.
+
+Flags:
+
+- `--all`: move every secret stored in the source environment
+- `--copy`: copy instead of move: keep the secrets in the source environment
+- `--dry-run`: show what would move, and what it would overwrite, and change nothing
+- `--from string`: environment to take the secrets from (default: the current --env)
+- `--to string`: environment to put the secrets in
+- `--yes`: skip confirmation
+
+Fix secrets added to dev instead of prod:
+
+```sh
+clavis secrets mv --all --from dev --to prod
+```
+
+Move two keys:
+
+```sh
+clavis secrets mv DATABASE_URL API_KEY --from dev --to prod
+```
+
+Copy instead of move:
+
+```sh
+clavis secrets mv API_KEY --from dev --to staging --copy
+```
+
+### clavis secrets override
+
+Usage: `clavis secrets override KEY [VALUE] [flags]`
+
+Set a personal value that only you get, for example your own local
+database. Overrides work in non-production environments only and never
+affect teammates.
+
+Flags:
+
+- `--comment string`: optional note shown in history
+- `--remove`: remove the override and fall back to the shared value
+
+```sh
+clavis secrets override DATABASE_URL
+```
+
+```sh
+clavis secrets override DATABASE_URL --remove
+```
+
+### clavis secrets rm
+
+Usage: `clavis secrets rm [KEY] [flags]`
+
+Delete a secret. It is a soft delete: history is kept and the key can be
+restored from the web app or with `clavis secrets rollback`.
+
+With `--all` it deletes every secret stored in the environment, for
+example after adding secrets to the wrong one. It lists what it will
+delete and asks you to type the environment name; production also asks
+for the project name. In scripts pass `--yes`. Secrets inherited from
+another environment are left alone, and if some deletes fail the rest
+still go through and the command exits with an error that names them.
+
+Flags:
+
+- `--all`: delete every secret in the environment (name it with --env)
+- `--dry-run`: show what would be deleted and change nothing
+- `--yes`: skip confirmation
+
+```sh
+clavis secrets rm OLD_KEY --yes
+```
+
+Clear an environment:
+
+```sh
+clavis secrets rm --all --env dev
+```
+
+Clear an environment in a script:
+
+```sh
+clavis secrets rm --all --env dev --yes --json
+```
+
+### clavis secrets rollback
+
+Usage: `clavis secrets rollback KEY [flags]`
+
+Restore an older version by writing it as a new version. History is never rewritten.
+
+Flags:
+
+- `--version int`: version to restore
+- `--yes`: skip production confirmation
+
+```sh
+clavis secrets rollback DATABASE_URL --version 4
+```
+
+### clavis secrets set
+
+Usage: `clavis secrets set KEY [VALUE] [flags]`
+
+Create or update a secret. Leave out `VALUE` to type it at a hidden
+prompt (it stays out of your shell history), or pass `-` to read it from
+standard input.
+
+Flags:
+
+- `--comment string`: comment shown in the UI
+- `--kind string`: secret, variable, or file (default secret)
+- `--message string`: why this changed (shown in history)
+- `--yes`: skip production confirmation
+
+Prompt for the value:
+
+```sh
+clavis secrets set DATABASE_URL
+```
+
+From a file:
+
+```sh
+clavis secrets set TLS_KEY - < key.pem
+```
+
+A plain variable with a change note:
+
+```sh
+clavis secrets set FEATURE_FLAG true --kind variable --message "enable beta"
+```
+
+Kinds: `secret` (masked, audited reads), `variable` (non-sensitive
+config) and `file` (written to a temporary file by `clavis run --mount`).
+Writing to production asks you to confirm; pass `--yes` in scripts.
+
+## Backups
+
+Save encrypted archives and restore project secrets.
+
+### clavis backup
+
+Usage: `clavis backup <command>`
+
+Archive secrets from a project or from all environments where your login can read values. Keep the recovery key separate.
+
+Flags:
+
+- `--all`: include all projects and environments you can back up
+- `--key-file string`: read the recovery key from a file instead of prompting
+- `-o, --out string`: archive file to create
+
+```sh
+clavis backup --key-file recovery.key --out project.clvportable
+```
+
+```sh
+clavis backup --all --key-file recovery.key --out all.clvportable
+```
+
+### clavis backup keygen
+
+Usage: `clavis backup keygen [flags]`
+
+Write a randomly generated 256-bit recovery key to a new private file.
+
+Flags:
+
+- `-o, --out string`: private recovery key file to create
+
+```sh
+clavis backup keygen --out recovery.key
+```
+
+### clavis restore
+
+Usage: `clavis restore FILE [flags]`
+
+Preview a portable archive or use --yes to restore listed secrets as new versions. Other secrets stay in place.
+
+Flags:
+
+- `--key-file string`: read the recovery key from a file instead of prompting
+- `--only-project`: restore only the selected organization and project
+- `--yes`: apply the restore instead of previewing
+
+```sh
+clavis restore project.clvportable --key-file recovery.key
+```
+
+```sh
+clavis restore project.clvportable --key-file recovery.key --yes
+```
+
+## Import and scan
+
+Bring existing `.env` files and other secret managers in, and find secrets that leaked into code.
+
+### clavis import
+
+Usage: `clavis import [FILE] [flags]`
+
+Import `.env`, JSON or YAML files, or pull everything from another secret
+manager. A folder is walked recursively and each file's directory becomes
+the secret folder. Try `--dry-run` first: it shows what would be new,
+changed or unchanged, never values.
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-prefix string`: only import secrets with this name prefix
+- `--aws-region string`: AWS region
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-service string`: AWS service (secretsmanager) (default secretsmanager)
+- `--aws-session-token string`: AWS session token
+- `--base-url string`: provider base URL
+- `--dry-run`: preview new, changed, and unchanged keys without writing
+- `--folder string`: target folder for imported keys
+- `--gcp-prefix string`: only import secrets with this name prefix
+- `--gcp-project string`: GCP project ID
+- `--gcp-service-account string`: GCP service account JSON file
+- `--kind string`: secret, variable, or file (default: preserve provider kind, else secret)
+- `--map string`: YAML/JSON key and folder mapping file
+- `--message string`: change message recorded in history
+- `--op-vault string`: 1Password vault ID
+- `--provider string`: file, infisical, doppler, vault, onepassword, aws, gcp, or bitwarden (default file)
+- `--remote-env string`: remote environment/config name
+- `--remote-path string`: remote secret path
+- `--remote-project string`: remote project/workspace ID
+- `--token string`: provider token (or provider-specific environment variable)
+- `--vault-mount string`: Vault KV mount (default secret)
+- `--vault-version int`: Vault KV version: 1 or 2 (default 2)
+- `--yes`: skip confirmation prompts
+
+A .env file:
+
+```sh
+clavis import .env
+```
+
+Preview a folder:
+
+```sh
+clavis import ./config/ --dry-run
+```
+
+Rename keys while importing:
+
+```sh
+clavis import .env --map import-map.yaml
+```
+
+Infisical:
+
+```sh
+clavis import --provider infisical \
+  --remote-project "$INFISICAL_PROJECT" --remote-env dev \
+  --token "$INFISICAL_TOKEN" --dry-run
+```
+
+Doppler:
+
+```sh
+clavis import --provider doppler \
+  --remote-project my-project --remote-env dev \
+  --token "$DOPPLER_TOKEN" --dry-run
+```
+
+HashiCorp Vault or OpenBao (KV v1 or v2):
+
+```sh
+clavis import --provider vault \
+  --base-url "$VAULT_ADDR" --vault-mount secret --vault-version 2 \
+  --remote-path apps/web --token "$VAULT_TOKEN" --dry-run
+```
+
+1Password Connect:
+
+```sh
+clavis import --provider onepassword \
+  --base-url "$OP_CONNECT_HOST" --op-vault "$OP_VAULT" \
+  --token "$OP_CONNECT_TOKEN" --dry-run
+```
+
+AWS Secrets Manager:
+
+```sh
+clavis import --provider aws --aws-region eu-central-1 \
+  --aws-access-key "$AWS_ACCESS_KEY_ID" --aws-secret-key "$AWS_SECRET_ACCESS_KEY" \
+  --aws-prefix app/ --dry-run
+```
+
+Google Secret Manager:
+
+```sh
+clavis import --provider gcp --gcp-project my-project \
+  --gcp-service-account service-account.json --gcp-prefix APP_ --dry-run
+```
+
+Bitwarden Secrets Manager:
+
+```sh
+clavis import --provider bitwarden --remote-project "$BWS_PROJECT_ID" \
+  --token "$BWS_ACCESS_TOKEN" --dry-run
+```
+
+A map file renames keys and folders; an empty target drops the key:
+
+```yaml
+keys:
+  OLD_DATABASE_URL: DATABASE_URL
+  DROP_ME: ""
+folders:
+  "": /imported
+  legacy: /legacy
+```
+
+Provider credentials can also come from their usual environment
+variables: `INFISICAL_TOKEN`, `DOPPLER_TOKEN`, `VAULT_ADDR`,
+`VAULT_TOKEN`, `OPENBAO_ADDR`, `OPENBAO_TOKEN`, `OP_CONNECT_HOST`,
+`OP_CONNECT_TOKEN`, `OP_VAULT`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GCP_PROJECT` and
+`GOOGLE_APPLICATION_CREDENTIALS`.
+
+The web app's **Import** dialog accepts `.env` or JSON with the same
+dry-run preview.
+
+### clavis scan
+
+Usage: `clavis scan [PATH] [flags]`
+
+Look for leaked secrets in files: Clavis token formats, and (if you can
+read values) the actual values of this environment's secrets, matched in
+memory. Findings name the file, line and key, never the value.
+
+Flags:
+
+- `--history`: scan every line any commit on any branch ever added, so deleted secrets are found too
+- `--install-hook`: install a pre-commit hook that runs the staged scan
+- `--staged`: scan git staged files
+- `--values`: also match resolved secret values in memory (requires read-values) (default true)
+
+Scan the current folder:
+
+```sh
+clavis scan
+```
+
+Only staged changes:
+
+```sh
+clavis scan --staged
+```
+
+Every commit on every branch, deleted secrets included:
+
+```sh
+clavis scan --history
+```
+
+Add a git pre-commit hook:
+
+```sh
+clavis scan --install-hook
+```
+
+Exits with code `7` when it finds a leak, so it can fail CI. `--values=false` checks token formats only.
+
+`--history` reads every line that any commit on any branch ever added, so
+a secret that was committed and later deleted is still found. Each finding
+names the commit, file and line. A secret found in history is already
+exposed: rotate it, then consider rewriting history.
+
+## Schema and validation
+
+Describe the keys an app needs, then check every environment against it.
+
+### clavis check
+
+Usage: `clavis check [flags]`
+
+Validate an environment against the project schema. Missing required
+keys, wrong types, pattern failures and invalid enum values are errors;
+missing optional keys and keys not in the schema are warnings.
+
+Flags:
+
+- `--all`: check every environment in the project
+
+```sh
+clavis check
+```
+
+```sh
+clavis check --env production
+```
+
+Every environment:
+
+```sh
+clavis check --all
+```
+
+Exits with code `6` when a check fails, so `clavis check --env production` can gate a deploy in CI.
+
+### clavis schema
+
+Usage: `clavis schema <command>`
+
+A schema lists the keys a project needs, with a type, kind, pattern and
+which environment types require them. Keep it in git as
+`clavis.schema.yaml` and review changes like code. [`clavis check`](./check)
+validates environments against it and [`clavis codegen`](./codegen) turns
+it into a typed loader.
+
+```sh
+clavis schema infer -o clavis.schema.yaml
+```
+
+```sh
+clavis schema push
+```
+
+```sh
+clavis check --all
+```
+
+```yaml
+DATABASE_URL:
+  type: url
+  kind: secret
+  required: { development: true, production: true }
+  description: Primary Postgres connection string
+LOG_LEVEL:
+  type: enum
+  kind: variable
+  values: [debug, info, warn, error]
+```
+
+Types: `string`, `url`, `int`, `bool`, `json`, `enum`. Kinds: `secret`,
+`variable`, `file`. Optional `pattern` (regular expression), `example`
+and `description`.
+
+### clavis schema infer
+
+Usage: `clavis schema infer [flags]`
+
+Suggest a schema from the current environment. The output has types and kinds, never values. Review it before you push.
+
+Flags:
+
+- `-o, --out string`: output file (default stdout)
+- `--push`: upload the inferred schema instead of printing it
+
+```sh
+clavis schema infer
+```
+
+```sh
+clavis schema infer -o clavis.schema.yaml
+```
+
+```sh
+clavis schema infer --push
+```
+
+### clavis schema ls
+
+Usage: `clavis schema ls`
+
+Show the project's schema as a table.
+
+```sh
+clavis schema ls
+```
+
+### clavis schema pull
+
+Usage: `clavis schema pull [flags]`
+
+Download the schema as YAML for code review. Writes `clavis.schema.yaml` by default; `-o -` prints it.
+
+Flags:
+
+- `-o, --out string`: output file (- for stdout) (default clavis.schema.yaml)
+
+```sh
+clavis schema pull
+```
+
+```sh
+clavis schema pull -o config/clavis.schema.yaml
+```
+
+### clavis schema push
+
+Usage: `clavis schema push [FILE] [flags]`
+
+Replace the project's schema from a YAML file. The server validates it before saving.
+
+Flags:
+
+- `--dry-run`: validate and print the file without uploading
+
+```sh
+clavis schema push
+```
+
+```sh
+clavis schema push config/clavis.schema.yaml --dry-run
+```
+
+## Environments
+
+Create and compare environments, preview branches, freezes, and promotion.
+
+### clavis env
+
+Usage: `clavis env <command>`
+
+Each project has environments such as Development, Staging and
+Production. Child environments inherit values from their parent and can
+override them.
+
+```sh
+clavis env ls
+```
+
+```sh
+clavis env diff dev prod
+```
+
+### clavis env branch
+
+Usage: `clavis env branch [BRANCH] [flags]`
+
+Create or refresh a preview environment for a git branch (the current
+one by default). It inherits from the first development environment and
+expires after the organization's preview retention period; running the
+command again extends it.
+
+Flags:
+
+- `-b, --branch string`: git branch (default: current branch)
+
+```sh
+clavis env branch
+```
+
+```sh
+clavis env branch feature/checkout
+```
+
+Set `branch_envs: true` in [`.clavis.yaml`](./clavis-yaml) to use the branch environment automatically when it exists.
+
+### clavis env create
+
+Usage: `clavis env create NAME [flags]`
+
+Create an environment. Types: `development`, `preview`, `staging`, `production`.
+
+Flags:
+
+- `--slug string`: environment slug
+- `--type string`: development, preview, staging, or production (default development)
+
+```sh
+clavis env create QA --slug qa --type staging
+```
+
+### clavis env diff
+
+Usage: `clavis env diff SOURCE TARGET`
+
+Compare two environments: which keys exist in only one of them and which
+have a different value. Values are fetched (the read is audited) and
+compared on your computer; they are never printed. Use
+[`clavis promote`](./promote) to copy values between environments.
+
+```sh
+clavis env diff dev prod
+```
+
+```sh
+clavis env diff staging production --json
+```
+
+### clavis env freeze
+
+Usage: `clavis env freeze [flags]`
+
+Schedule a window in which secret writes, promotions, syncs and overlay edits are blocked for the linked environment, for example during a release.
+
+Flags:
+
+- `--hours int`: freeze duration in hours (default 4)
+- `--reason string`: why the environment is frozen
+- `--start string`: start time in RFC3339 (default now)
+
+```sh
+clavis env freeze --reason "Release freeze" --hours 4
+```
+
+```sh
+clavis env freeze --start 2026-11-27T09:00:00Z --hours 8 --reason "Black Friday"
+```
+
+### clavis env freezes
+
+Usage: `clavis env freezes`
+
+List upcoming and active freeze windows.
+
+```sh
+clavis env freezes
+```
+
+```sh
+clavis env freezes --env production
+```
+
+### clavis env ls
+
+Usage: `clavis env ls`
+
+List the project's environments with their type and parent.
+
+```sh
+clavis env ls
+```
+
+### clavis env rm
+
+Usage: `clavis env rm SLUG [flags]`
+
+Aliases: delete
+
+Delete an environment together with its secrets, their history and
+personal overrides. It cannot be undone, and a project must keep at
+least one environment. You type the environment's slug to confirm;
+without a terminal, pass `--yes`.
+
+Flags:
+
+- `--yes`: skip the confirmation (required without a terminal)
+
+```sh
+clavis env rm qa
+```
+
+In a script:
+
+```sh
+clavis env rm qa --yes
+```
+
+Needs permission to manage environments. The deletion is recorded in the audit log. `delete` is an alias.
+
+### clavis env similar
+
+Usage: `clavis env similar`
+
+Compare every pair of environments and show how alike they are: the
+share of keys they have in common, and how many of those hold an
+identical value. Two environments that are mostly identical may be
+copies that should differ, for example a staging that still points at
+production's credentials. Values are fetched (the read is audited) and
+compared on your computer; they are never printed.
+
+```sh
+clavis env similar
+```
+
+```sh
+clavis env similar --json
+```
+
+### clavis env unfreeze
+
+Usage: `clavis env unfreeze FREEZE_ID`
+
+Delete a freeze window. Break-glass access also lifts an active freeze.
+
+```sh
+clavis env unfreeze 7f3a9c
+```
+
+### clavis promote
+
+Usage: `clavis promote [flags]`
+
+Copy values from one environment to another, safely: Clavis shows the
+differences, you pick keys, the schema is checked, the target is
+snapshotted, then the values are copied. Statuses are `added`, `changed`,
+`missing` (only in the target) and `unchanged`.
+
+Flags:
+
+- `--all`: promote every added and changed key
+- `--from string`: source environment (default: linked env)
+- `-i, --interactive`: choose keys interactively
+- `--keys string`: comma-separated keys to promote
+- `--message string`: change message recorded in history
+- `--request`: create an approval request instead of writing
+- `--snapshot`: snapshot the target before writing (default true)
+- `--to string`: target environment
+- `--yes`: skip production confirmation
+
+```sh
+clavis promote --from dev --to staging
+```
+
+Only some keys:
+
+```sh
+clavis promote --from dev --to staging --keys DATABASE_URL,STRIPE_KEY
+```
+
+Pick keys interactively:
+
+```sh
+clavis promote --from staging --to production --interactive
+```
+
+Ask an admin to approve:
+
+```sh
+clavis promote --from staging --to production --request
+```
+
+- New and changed keys are selected by default.
+- Schema errors block the promotion.
+- Protected targets need an Admin or Owner; others pass `--request` and
+  an admin approves it on the **Promote** page.
+
+## Team and access
+
+Members, machine identities, just-in-time access, and the audit log.
+
+### clavis access
+
+Usage: `clavis access <command>`
+
+Find out why someone has access, and grant temporary access instead of
+permanent roles: request it for an hour, get it approved, and it expires
+on its own.
+
+### clavis access approve
+
+Usage: `clavis access approve REQUEST_ID`
+
+Approve a request. The last required approval creates the time-limited grant. You can't approve your own request.
+
+```sh
+clavis access approve 4f2a9c
+```
+
+### clavis access break-glass
+
+Usage: `clavis access break-glass [flags]`
+
+For incidents: immediately grant yourself Admin access for a short
+window, lift any active freeze, and write a loud audit event. Needs the
+`settings:manage` permission.
+
+Flags:
+
+- `--duration duration`: access duration (5m–4h) (default 1h)
+- `--reason string`: incident reason (required)
+- `--role string`: role to grant (default Admin)
+
+```sh
+clavis access break-glass --env prod --reason "SEV-1 checkout outage" --duration 1h
+```
+
+### clavis access explain
+
+Usage: `clavis access explain <user|group> [flags]`
+
+Explain why a member or group does or does not have a permission, step by step through roles and groups.
+
+Flags:
+
+- `--environment string`: environment glob (default: * or --env)
+- `--group string`: group name or ID
+- `--permission string`: permission to explain, e.g. secrets:write
+- `--user string`: member email, name, or user ID
+
+```sh
+clavis access explain ada@example.com --permission secrets:write --env prod
+```
+
+```sh
+clavis access explain platform-team --permission secrets:read-values --project web-app
+```
+
+### clavis access ls
+
+Usage: `clavis access ls [flags]`
+
+Aliases: requests
+
+List access requests. Members see their own; admins see everyone's. (Formerly `access requests`, which still works.)
+
+Flags:
+
+- `--status string`: pending, approved, or rejected (default pending)
+
+```sh
+clavis access ls
+```
+
+```sh
+clavis access ls --status approved
+```
+
+### clavis access reject
+
+Usage: `clavis access reject REQUEST_ID`
+
+Reject a request.
+
+```sh
+clavis access reject 4f2a9c
+```
+
+### clavis access request
+
+Usage: `clavis access request [flags]`
+
+Ask for temporary access to an environment. Approvers get an email and, if configured, Slack, Teams or Discord buttons.
+
+Flags:
+
+- `--approvals int`: required approvals (default 1)
+- `--duration duration`: access duration (5m–24h) (default 1h)
+- `--reason string`: why access is needed
+- `--role string`: role to request (default Developer)
+
+```sh
+clavis access request --env prod --role Developer --duration 1h \
+  --reason "Debugging checkout latency"
+```
+
+### clavis access review
+
+Usage: `clavis access review [flags]`
+
+List every member and group that can read values in an environment, for periodic access reviews.
+
+Flags:
+
+- `--format string`: table or csv (default table)
+
+```sh
+clavis access review --env prod
+```
+
+```sh
+clavis access review --env prod --format csv > access-review.csv
+```
+
+### clavis audit
+
+Usage: `clavis audit <command>`
+
+Every read, write, reveal, sign-in and admin action is recorded in a tamper-evident audit log. Values are never in it.
+
+### clavis audit ls
+
+Usage: `clavis audit ls [flags]`
+
+List recent audit events for the organization.
+
+Flags:
+
+- `--after int`: only events after this sequence number
+- `--limit int`: number of events (1-200) (default 50)
+
+```sh
+clavis audit ls
+```
+
+```sh
+clavis audit ls --limit 200 --after 1234
+```
+
+```sh
+clavis audit ls --json
+```
+
+### clavis ci
+
+Usage: `clavis ci <command>`
+
+Set up Clavis in GitHub Actions or GitLab CI without writing the identity and pipeline config by hand.
+
+### clavis ci setup
+
+Usage: `clavis ci setup [github|gitlab] [flags]`
+
+Create a machine identity for a GitHub Actions or GitLab CI pipeline and
+print the workflow snippet that uses it, ready to paste.
+
+By default the identity trusts the pipeline's own short-lived OIDC token
+for one repository (and, if you name one, one branch), so there is no
+long-lived secret to store in CI. If the platform can't issue an OIDC
+token, `--static-token` creates a machine token instead and tells you
+where to store it. The identity is limited to the linked project and
+environment, and to the Developer role unless you pass `--role`.
+
+In a terminal anything you leave out is asked, and the repository is
+read from your git remote. In scripts pass the CI system and `--repo`.
+
+Flags:
+
+- `--branch string`: only this branch may use the identity (default: any branch; asked in a terminal)
+- `--issuer string`: OIDC issuer, for a self-hosted GitLab (default https://gitlab.com)
+- `--name string`: identity name (default: made from the provider and repository)
+- `--only-env string`: limit the pipeline to this environment (default: the linked environment)
+- `--repo string`: repository: owner/name on GitHub, the project path on GitLab (default: from the git remote)
+- `--role string`: what the pipeline may do: Viewer, Developer, ... (default Developer)
+- `--static-token`: create a token for the CI secret store instead of trusting the pipeline's OIDC token
+
+Guided:
+
+```sh
+clavis ci setup
+```
+
+GitHub Actions, main branch only:
+
+```sh
+clavis ci setup github --repo acme/web --branch main
+```
+
+Self-hosted GitLab:
+
+```sh
+clavis ci setup gitlab --repo group/project --issuer https://gitlab.example.com
+```
+
+A token for the CI secret store instead:
+
+```sh
+clavis ci setup github --static-token
+```
+
+### clavis identities
+
+Usage: `clavis identities <command>`
+
+Identities are non-human users: CI pipelines, servers, Kubernetes
+workloads and AI agents. They get a token, or exchange a workload OIDC
+token (GitHub Actions, GitLab, Kubernetes, AWS, GCP) for a short-lived
+one, so no long-lived secret sits in CI.
+
+### clavis identities create
+
+Usage: `clavis identities create [NAME] [flags]`
+
+Create a machine identity and print its first token (shown once), or set
+up keyless OIDC trust.
+
+In a terminal, anything you leave out (name, role, project, environment)
+is asked as a plain question, so `clavis identities create` on its own
+walks you through it. In scripts and for AI agents nothing is asked: pass
+the options as flags and use `--json` for machine-readable output. Without
+`--role` the identity is a Developer; without `--project` and
+`--only-env` it reaches every project and environment, and tokens
+last 90 days unless you set `--expires-in-days`.
+
+Flags:
+
+- `--audience string`: OIDC audience (default clavis for GitHub/GitLab)
+- `--aws-account string`: AWS account ID for SigV4 trust
+- `--aws-arn string`: AWS ARN glob for SigV4 trust
+- `--aws-user-id string`: AWS user ID glob for SigV4 trust
+- `--branch string`: branch claim
+- `--claim stringArray`: additional OIDC claim condition key=value
+- `--expires-in-days int`: token lifetime in days (default 90; agents default to 1 day, max 7)
+- `--gcp-service-account string`: GCP service account email claim
+- `--gh-environment string`: GitHub environment claim
+- `--identity-env string`: same as --only-env (older name, still works)
+- `--issuer string`: OIDC issuer URL
+- `--k8s-namespace string`: Kubernetes namespace for service account auth
+- `--k8s-service-account string`: Kubernetes service account name
+- `--oidc string`: oidc provider preset: github, gitlab, kubernetes, gcp, or generic
+- `--only-env string`: limit the identity to environments matching this name or glob, such as prod or staging-*; default: all
+- `--repo string`: repository claim (GitHub owner/name or GitLab project path)
+- `--role string`: what the identity may do: Viewer, Developer, Admin, Owner or a custom role (default Developer; agents always get read-names + use)
+- `--type string`: machine or agent (default machine)
+
+Guided, in a terminal:
+
+```sh
+clavis identities create
+```
+
+Token for a deploy server:
+
+```sh
+clavis identities create deploy-bot --role Developer --project web-app --only-env prod
+```
+
+GitHub Actions, no stored token:
+
+```sh
+clavis identities create github-actions \
+  --oidc github --repo acme/web --branch main --gh-environment production \
+  --role Developer --project web-app --only-env prod
+```
+
+GitLab CI:
+
+```sh
+clavis identities create gitlab-ci \
+  --oidc gitlab --repo group/project --branch main --audience clavis
+```
+
+Kubernetes service account:
+
+```sh
+clavis identities create k8s-deployer \
+  --oidc kubernetes --issuer https://kubernetes.default.svc.cluster.local \
+  --audience clavis --k8s-namespace apps --k8s-service-account deployer
+```
+
+AWS IAM role:
+
+```sh
+clavis identities create aws-ci --aws-account 123456789012 \
+  --aws-arn 'arn:aws:iam::123456789012:role/github-*' \
+  --project web-app --only-env dev
+```
+
+Google Cloud service account:
+
+```sh
+clavis identities create gcp-deployer \
+  --oidc gcp --gcp-service-account deployer@project.iam.gserviceaccount.com
+```
+
+Any OIDC issuer:
+
+```sh
+clavis identities create ci \
+  --oidc generic --issuer https://idp.example.com --audience clavis \
+  --claim ref=refs/heads/main
+```
+
+With OIDC, the pipeline exchanges its own token at `POST /api/v1/auth/oidc` (AWS: a signed STS `GetCallerIdentity` request at `/api/v1/auth/aws`) for a short-lived Clavis token.
+
+### clavis identities ls
+
+Usage: `clavis identities ls`
+
+List machine, workload and agent identities.
+
+```sh
+clavis identities ls
+```
+
+### clavis identities revoke
+
+Usage: `clavis identities revoke NAME`
+
+Delete an identity and revoke all its tokens immediately.
+
+```sh
+clavis identities revoke deploy-bot
+```
+
+### clavis members
+
+Usage: `clavis members <command>`
+
+List members, and review what a departing member could see.
+
+### clavis members ls
+
+Usage: `clavis members ls`
+
+List organization members and their roles.
+
+```sh
+clavis members ls
+```
+
+### clavis members mark-rotated
+
+Usage: `clavis members mark-rotated USER TASK_ID`
+
+Close an offboarding task after you rotated the secret. The Members page has the same review.
+
+```sh
+clavis members mark-rotated ada@example.com 7f3c2a
+```
+
+### clavis members mark-safe
+
+Usage: `clavis members mark-safe USER TASK_ID`
+
+Close an offboarding task without rotating, for a secret that doesn't need it.
+
+```sh
+clavis members mark-safe ada@example.com 7f3c2a
+```
+
+### clavis members offboarding
+
+Usage: `clavis members offboarding USER [flags]`
+
+When someone leaves, list every secret they revealed so you can decide,
+key by key, whether to rotate it. `--start` creates a task per secret.
+
+Flags:
+
+- `--start`: create tasks from reveal history
+
+```sh
+clavis members offboarding ada@example.com
+```
+
+```sh
+clavis members offboarding ada@example.com --start
+```
+
+### clavis orgs
+
+Usage: `clavis orgs <command>`
+
+Organizations group your projects and teammates. List the ones you belong to or create a new one.
+
+### clavis orgs create
+
+Usage: `clavis orgs create [NAME] [flags]`
+
+Create an organization and become its owner. The short name used in URLs
+and commands (the slug) is made from the name unless you pass `--slug`.
+Without a name, a terminal asks for one; in scripts pass it as an argument.
+
+Flags:
+
+- `--slug string`: short name used in URLs and commands (default: made from the name)
+
+```sh
+clavis orgs create "Acme Inc"
+```
+
+Choose the short name:
+
+```sh
+clavis orgs create "Acme Inc" --slug acme
+```
+
+### clavis orgs ls
+
+Usage: `clavis orgs ls`
+
+List the organizations you belong to, with your role in each.
+
+```sh
+clavis orgs ls
+```
+
+Machine-readable:
+
+```sh
+clavis orgs ls --json
+```
+
+## Shared sets
+
+Values shared by many projects, such as one Stripe key used by several apps.
+
+### clavis sets
+
+Usage: `clavis sets <command>`
+
+A shared set holds values that many projects use. Import it into an
+environment and its keys appear there; a key set in the environment
+itself always wins. Each set has its own encryption key.
+
+```sh
+clavis sets create shared-api
+```
+
+```sh
+clavis sets set shared-api STRIPE_KEY
+```
+
+```sh
+clavis sets use shared-api --env staging
+```
+
+### clavis sets create
+
+Usage: `clavis sets create NAME [flags]`
+
+Create a shared set.
+
+Flags:
+
+- `--slug string`: set slug
+
+```sh
+clavis sets create shared-api
+```
+
+### clavis sets detach
+
+Usage: `clavis sets detach SET [flags]`
+
+Stop using a set in an environment.
+
+```sh
+clavis sets detach shared-api --env staging
+```
+
+### clavis sets ls
+
+Usage: `clavis sets ls`
+
+List the organization's shared sets.
+
+```sh
+clavis sets ls
+```
+
+### clavis sets rm
+
+Usage: `clavis sets rm SET KEY`
+
+Remove a key from a set.
+
+```sh
+clavis sets rm shared-api OLD_KEY
+```
+
+### clavis sets set
+
+Usage: `clavis sets set SET KEY [VALUE]`
+
+Create or update a value in a set. Leave out `VALUE` to be prompted.
+
+```sh
+clavis sets set shared-api STRIPE_KEY
+```
+
+### clavis sets show
+
+Usage: `clavis sets show SET [flags]`
+
+Show a set's keys. `--reveal` decrypts the values (audited).
+
+Flags:
+
+- `--reveal`: decrypt values (requires secrets:read-values)
+
+```sh
+clavis sets show shared-api --reveal
+```
+
+### clavis sets use
+
+Usage: `clavis sets use SET [flags]`
+
+Aliases: import
+
+Use a set in an environment: its keys appear there, live. Nothing is copied. (Formerly `sets import`, which still works.)
+
+```sh
+clavis sets use shared-api --env staging
+```
+
+## Rotation, leases and syncs
+
+Rotate secrets on a schedule, issue short-lived credentials, and push values to other platforms.
+
+### clavis lease
+
+Usage: `clavis lease <command>`
+
+Dynamic secrets: instead of one shared database password, issue a fresh
+Postgres role, MySQL user, or AWS STS credentials per use, which expire on
+their own.
+
+```sh
+clavis lease run 4a1c… -- psql
+```
+
+### clavis lease configs
+
+Usage: `clavis lease configs`
+
+List credential sources set up with `lease setup`.
+
+```sh
+clavis lease configs
+```
+
+### clavis lease create
+
+Usage: `clavis lease create CONFIG_ID [flags]`
+
+Issue credentials. The password is shown once.
+
+Flags:
+
+- `--ttl int`: lease TTL in seconds (default config TTL)
+
+```sh
+clavis lease create 4a1c… --ttl 1800
+```
+
+### clavis lease ls
+
+Usage: `clavis lease ls CONFIG_ID`
+
+List a config's leases and their status.
+
+```sh
+clavis lease ls 4a1c…
+```
+
+### clavis lease renew
+
+Usage: `clavis lease renew LEASE_ID [flags]`
+
+Extend a lease, up to the config's maximum TTL.
+
+Flags:
+
+- `--ttl int`: new TTL in seconds
+
+```sh
+clavis lease renew 8d2e… --ttl 3600
+```
+
+### clavis lease revoke
+
+Usage: `clavis lease revoke LEASE_ID`
+
+Revoke a lease now: the generated database role is dropped.
+
+```sh
+clavis lease revoke 8d2e…
+```
+
+### clavis lease run
+
+Usage: `clavis lease run CONFIG_ID -- COMMAND [ARGS...] [flags]`
+
+Issue credentials, run a command with them (`PGHOST`, `PGPORT`,
+`PGUSER`, `PGPASSWORD`, `PGDATABASE` for Postgres; `MYSQL_HOST`,
+`MYSQL_TCP_PORT`, `MYSQL_USER`, `MYSQL_PWD`, `MYSQL_DATABASE` for MySQL),
+then revoke them, even if the command fails.
+
+Flags:
+
+- `--ttl int`: lease TTL in seconds
+
+```sh
+clavis lease run 4a1c… -- psql
+```
+
+```sh
+clavis lease run 4a1c… --ttl 900 -- ./migrate.sh
+```
+
+### clavis lease setup
+
+Usage: `clavis lease setup [flags]`
+
+Aliases: config-create
+
+Set up a credential source: a Postgres or MySQL server and the grant to apply, or an AWS role to assume. Prints the config ID that `lease create` and `lease run` take. (Formerly `lease config-create`, which still works.)
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-external-id string`: STS external ID
+- `--aws-region string`: AWS region (default us-east-1)
+- `--aws-role-arn string`: role ARN to assume
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-session-name string`: STS session name
+- `--database string`: database name
+- `--default-ttl int`: default lease TTL in seconds (default 3600)
+- `--engine string`: dynamic engine (postgres, mysql, mariadb, aws) (default postgres)
+- `--grant-privileges string`: MySQL privileges granted on the database (default SELECT)
+- `--grant-role string`: role granted to generated users
+- `--host string`: database host (default localhost)
+- `--max-ttl int`: maximum lease TTL in seconds (default 86400)
+- `--password string`: admin password
+- `--port int`: database port (3306 for MySQL) (default 5432)
+- `--sslmode string`: PostgreSQL sslmode (default disable)
+- `--tls string`: MySQL TLS: false, true, skip-verify, or preferred
+- `--username string`: admin username
+
+Postgres:
+
+```sh
+clavis lease setup --host db.internal --database app \
+  --username clavis_admin --password "$PGPASSWORD" \
+  --grant-role app_readwrite --default-ttl 3600 --max-ttl 86400
+```
+
+MySQL or MariaDB:
+
+```sh
+clavis lease setup --engine mysql --host db.internal --port 3306 \
+  --database app --username clavis_admin --password "$MYSQL_PASSWORD" \
+  --grant-privileges "SELECT, INSERT, UPDATE" --default-ttl 3600
+```
+
+AWS STS:
+
+```sh
+clavis lease setup --engine aws --aws-region eu-central-1 \
+  --aws-access-key "$AWS_ACCESS_KEY_ID" --aws-secret-key "$AWS_SECRET_ACCESS_KEY" \
+  --aws-role-arn arn:aws:iam::123456789012:role/deploy
+```
+
+AWS leases return `access_key_id`, `secret_access_key`, `session_token`
+and `expiration`; STS credentials can't be renewed, so create a new
+lease. MySQL users have no database-side expiry: Clavis drops them when
+the lease is revoked or when the expiry job runs.
+
+### clavis rotation
+
+Usage: `clavis rotation <command>`
+
+Rotate secrets automatically: a Postgres role password, an AWS IAM
+access key, or anything behind your own webhook. The **Rotation** page
+in the web app shows the same schedules, runs and errors.
+
+### clavis rotation create
+
+Usage: `clavis rotation create KEY [flags]`
+
+Create a rotation policy for a key.
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-region string`: AWS region (default us-east-1)
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-user string`: IAM user whose access key rotates
+- `--enabled`: enable the schedule (default true)
+- `--interval duration`: rotation interval (default 24h)
+- `--mysql-database string`: MySQL database
+- `--mysql-host string`: MySQL host (default localhost)
+- `--mysql-password string`: MySQL admin password
+- `--mysql-port int`: MySQL port (default 3306)
+- `--mysql-role string`: MySQL user whose password rotates
+- `--mysql-tls string`: MySQL TLS: false, true, skip-verify, or preferred
+- `--mysql-username string`: MySQL admin user
+- `--pg-database string`: PostgreSQL database
+- `--pg-host string`: PostgreSQL host (default localhost)
+- `--pg-password string`: PostgreSQL admin password
+- `--pg-port int`: PostgreSQL port (default 5432)
+- `--pg-role string`: PostgreSQL role whose password rotates
+- `--pg-sslmode string`: PostgreSQL sslmode (default disable)
+- `--pg-username string`: PostgreSQL admin user
+- `--provider string`: postgres, mysql, aws, or webhook (default postgres)
+- `--webhook-secret string`: webhook HMAC secret
+- `--webhook-url string`: rotation webhook URL
+
+Postgres role password, daily:
+
+```sh
+clavis rotation create DATABASE_PASSWORD --provider postgres \
+  --pg-host db.internal --pg-database app --pg-username admin \
+  --pg-password "$PGPASSWORD" --pg-role app_user --interval 24h
+```
+
+MySQL user password, weekly:
+
+```sh
+clavis rotation create MYSQL_PASSWORD --provider mysql \
+  --mysql-host db.internal --mysql-database app --mysql-username admin \
+  --mysql-password "$MYSQL_PASSWORD" --mysql-role app_user --interval 168h
+```
+
+Your own webhook, monthly:
+
+```sh
+clavis rotation create PARTNER_API_KEY --provider webhook \
+  --webhook-url https://rotate.example.com/partner --webhook-secret "$HMAC_SECRET" \
+  --interval 720h
+```
+
+Providers: `postgres` (role password), `mysql`/`mariadb` (user password),
+`aws` (IAM access key; the secret stores JSON with `access_key_id` and
+`secret_access_key`), and `webhook` (`create`, `rollback` and `revoke`
+calls, HMAC-signed).
+
+### clavis rotation disable
+
+Usage: `clavis rotation disable POLICY_ID`
+
+Pause a schedule without deleting it.
+
+```sh
+clavis rotation disable 9b1e7d
+```
+
+### clavis rotation enable
+
+Usage: `clavis rotation enable POLICY_ID`
+
+Resume a paused schedule.
+
+```sh
+clavis rotation enable 9b1e7d
+```
+
+### clavis rotation ls
+
+Usage: `clavis rotation ls`
+
+List policies with their interval, next run and last status.
+
+```sh
+clavis rotation ls
+```
+
+### clavis rotation rm
+
+Usage: `clavis rotation rm POLICY_ID`
+
+Delete a policy. The secret itself stays.
+
+```sh
+clavis rotation rm 9b1e7d
+```
+
+### clavis rotation run
+
+Usage: `clavis rotation run POLICY_ID`
+
+Rotate now instead of waiting for the schedule.
+
+```sh
+clavis rotation run 9b1e7d
+```
+
+### clavis rotation runs
+
+Usage: `clavis rotation runs POLICY_ID`
+
+Show a policy's run history with each phase and error.
+
+```sh
+clavis rotation runs 9b1e7d
+```
+
+### clavis rotation status
+
+Usage: `clavis rotation status [flags]`
+
+Show which secrets are rotated automatically, which aren't, and which haven't changed for a long time.
+
+Flags:
+
+- `--stale-days int`: warn after this many days without rotation (default 90)
+
+```sh
+clavis rotation status
+```
+
+```sh
+clavis rotation status --stale-days 60
+```
+
+### clavis syncs
+
+Usage: `clavis syncs <command>`
+
+Push an environment's values to the platforms that run your code:
+GitHub and Forgejo Actions, GitLab CI, Vercel, Netlify, Cloudflare,
+Fly.io, AWS, Google Cloud, Vault, or any HTTP endpoint. `drift` shows
+when someone changed the other side by hand.
+
+### clavis syncs behavior
+
+Usage: `clavis syncs behavior ID [flags]`
+
+Change a sync's options, such as deleting remote keys that no longer exist in Clavis.
+
+Flags:
+
+- `--delete-missing`: delete remote keys not present in Clavis
+
+```sh
+clavis syncs behavior 123e4567 --delete-missing
+```
+
+### clavis syncs create
+
+Usage: `clavis syncs create ENVIRONMENT [flags]`
+
+Create a sync for an environment. `--provider` picks the target; the matching flags configure it.
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-prefix string`: AWS parameter/secret name prefix
+- `--aws-region string`: AWS region
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-service string`: AWS service: ssm or secretsmanager (default ssm)
+- `--aws-session-token string`: AWS session token
+- `--cloudflare-account string`: Cloudflare account ID
+- `--cloudflare-mode string`: Cloudflare mode: workers or pages (default workers)
+- `--cloudflare-project string`: Cloudflare Pages project
+- `--cloudflare-script string`: Cloudflare Workers script name
+- `--cloudflare-token string`: Cloudflare API token
+- `--connection clavis tokens ls`: use a saved connection's credential instead of a token flag (see clavis tokens ls)
+- `--delete-missing`: delete remote keys not present in Clavis
+- `--endpoint string`: receiver URL for generic HTTP
+- `--flyio-app string`: Fly.io app name
+- `--flyio-token string`: Fly.io API token that can manage app secrets
+- `--forgejo-repo string`: Forgejo repository (owner/name) or organization for org scope
+- `--forgejo-scope string`: Forgejo scope: repo or org (default repo)
+- `--forgejo-token string`: Forgejo access token with write:repository (or write:organization)
+- `--forgejo-url string`: Forgejo or Gitea base URL (default https://codeberg.org)
+- `--gcp-prefix string`: GCP secret name prefix
+- `--gcp-project string`: GCP project ID
+- `--gcp-service-account-json string`: GCP service account JSON or @file
+- `--github-app-id string`: GitHub App ID
+- `--github-environment string`: GitHub environment name
+- `--github-installation-id string`: GitHub App installation ID
+- `--github-private-key string`: GitHub App private key PEM or @file
+- `--github-repo string`: GitHub repository (owner/name) or org for org scope
+- `--github-scope string`: GitHub scope: repo, environment, or org (default repo)
+- `--github-token string`: GitHub token with Actions secrets/variables write access
+- `--gitlab-project string`: GitLab project path or ID
+- `--gitlab-token string`: GitLab access token with api scope
+- `--gitlab-url string`: GitLab base URL (default https://gitlab.com)
+- `--masked`: mask GitLab variables when possible (default true)
+- `--netlify-account string`: Netlify account slug
+- `--netlify-site string`: Netlify site ID
+- `--netlify-token string`: Netlify personal access token
+- `--protected`: mark GitLab variables protected
+- `--provider string`: sync provider: http, gitlab, github, forgejo, flyio, vercel, aws, gcp, netlify, cloudflare, or vault (default http)
+- `--secret string`: HMAC signing secret for generic HTTP
+- `--vault-mount string`: Vault KV mount (default secret)
+- `--vault-path string`: Vault path prefix (one secret per key)
+- `--vault-token string`: Vault/OpenBao token
+- `--vault-url string`: Vault/OpenBao address
+- `--vault-version int`: Vault KV version: 1 or 2 (default 2)
+- `--vercel-project string`: Vercel project ID or name
+- `--vercel-team string`: Vercel team ID
+- `--vercel-token string`: Vercel access token
+
+GitHub Actions secrets (token):
+
+```sh
+clavis syncs create prod --provider github --github-repo acme/web \
+  --github-token "$GITHUB_TOKEN"
+```
+
+GitHub environment (GitHub App):
+
+```sh
+clavis syncs create prod --provider github --github-scope environment \
+  --github-repo acme/web --github-environment production \
+  --github-app-id 42 --github-installation-id 123 \
+  --github-private-key @app.private-key.pem
+```
+
+GitLab CI/CD variables:
+
+```sh
+clavis syncs create dev --provider gitlab --gitlab-project group/project \
+  --gitlab-token "$GITLAB_TOKEN" --masked
+```
+
+Vercel:
+
+```sh
+clavis syncs create prod --provider vercel --vercel-project prj_123 \
+  --vercel-token "$VERCEL_TOKEN"
+```
+
+Netlify:
+
+```sh
+clavis syncs create dev --provider netlify --netlify-account acme \
+  --netlify-token "$NETLIFY_TOKEN"
+```
+
+Cloudflare Workers:
+
+```sh
+clavis syncs create dev --provider cloudflare --cloudflare-account "$CF_ACCOUNT" \
+  --cloudflare-mode workers --cloudflare-script my-worker --cloudflare-token "$CF_TOKEN"
+```
+
+Forgejo, Gitea or Codeberg:
+
+```sh
+clavis syncs create dev --provider forgejo --forgejo-url https://git.example.com \
+  --forgejo-repo team/web --forgejo-token "$FORGEJO_TOKEN"
+```
+
+Fly.io app secrets:
+
+```sh
+clavis syncs create production --provider flyio --flyio-app my-app \
+  --flyio-token "$FLY_API_TOKEN" --delete-missing
+```
+
+AWS SSM Parameter Store:
+
+```sh
+clavis syncs create prod --provider aws --aws-region eu-central-1 \
+  --aws-access-key "$AWS_ACCESS_KEY_ID" --aws-secret-key "$AWS_SECRET_ACCESS_KEY" \
+  --aws-service ssm
+```
+
+Google Secret Manager:
+
+```sh
+clavis syncs create prod --provider gcp --gcp-project my-project \
+  --gcp-service-account-json @service-account.json
+```
+
+Any HTTP endpoint (signed JSON POST):
+
+```sh
+clavis syncs create dev --endpoint https://deploy.example.com/hooks/clavis --secret "$SYNC_SECRET"
+```
+
+Forgejo secrets are write-only, so drift checks compare variables and only confirm that secrets exist.
+
+### clavis syncs drift
+
+Usage: `clavis syncs drift ID`
+
+Compare the remote values with Clavis. Works with GitLab, AWS, GCP, Netlify, Vercel, GitHub variables, Cloudflare Pages and Fly.io secret names.
+
+```sh
+clavis syncs drift 123e4567
+```
+
+### clavis syncs logs
+
+Usage: `clavis syncs logs ID`
+
+Show recent runs with status, key count and errors.
+
+```sh
+clavis syncs logs 123e4567
+```
+
+### clavis syncs ls
+
+Usage: `clavis syncs ls`
+
+List the linked project's syncs.
+
+```sh
+clavis syncs ls
+```
+
+```sh
+clavis syncs ls --json
+```
+
+### clavis syncs run
+
+Usage: `clavis syncs run ID [flags]`
+
+Run a sync now. `--dry-run` previews the keys that would change; `--yes` skips the confirmation.
+
+Flags:
+
+- `--dry-run`: preview without sending values
+- `--yes`: confirm and execute the sync
+
+```sh
+clavis syncs run 123e4567 --dry-run
+```
+
+```sh
+clavis syncs run 123e4567 --yes
+```
+
+### clavis syncs use-connection
+
+Usage: `clavis syncs use-connection ID [flags]`
+
+Point an existing sync at a saved connection, or turn the sync's own credential into a new connection that other syncs can reuse.
+
+Flags:
+
+- `--connection string`: existing connection ID
+- `--name string`: create a connection with this name from the sync's credential
+
+```sh
+clavis syncs use-connection 123e4567 --name "Home Forgejo"
+```
+
+### clavis tokens
+
+Usage: `clavis tokens <command>`
+
+Aliases: connections
+
+A connection stores one provider credential for the whole organization:
+a Forgejo, GitHub, GitLab, or Fly.io token, AWS keys, a service account. Syncs created
+with `--connection` reuse it, so you paste a token once and rotating it
+updates every sync that uses it. Credentials are never shown again.
+
+```sh
+clavis tokens create "Home Forgejo" --provider forgejo --url https://git.example.com --token -
+```
+
+### clavis tokens create
+
+Usage: `clavis tokens create NAME [flags]`
+
+Save a provider credential for the organization. Pass `--token -` to read it from stdin.
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-session-token string`: AWS session token
+- `--gcp-service-account-json string`: GCP service account JSON or @file
+- `--github-app-id string`: GitHub App ID
+- `--github-installation-id string`: GitHub App installation ID
+- `--github-private-key string`: GitHub App private key PEM or @file
+- `--provider string`: forgejo, github, gitlab, flyio, vercel, netlify, cloudflare, vault, aws, or gcp
+- `--token string`: access token (Forgejo, GitHub, GitLab, Vercel, Netlify, Cloudflare, Vault); - reads stdin
+- `--url string`: instance or API URL (defaults to the public service)
+
+```sh
+clavis tokens create "Home Forgejo" --provider forgejo --url https://git.example.com --token -
+```
+
+```sh
+clavis tokens create "GitHub org" --provider github --token "$GITHUB_TOKEN"
+```
+
+### clavis tokens ls
+
+Usage: `clavis tokens ls [flags]`
+
+List connections and the syncs that use them. Credentials are never shown.
+
+Flags:
+
+- `--provider string`: only this provider
+
+```sh
+clavis tokens ls
+```
+
+```sh
+clavis tokens ls --provider forgejo
+```
+
+### clavis tokens rm
+
+Usage: `clavis tokens rm ID`
+
+Delete a connection that no sync uses. The token itself stays valid at the provider.
+
+```sh
+clavis tokens rm 123e4567
+```
+
+### clavis tokens rotate
+
+Usage: `clavis tokens rotate ID [flags]`
+
+Replace a connection's credential, or rename it or change its URL. Every sync that uses it picks up the new value.
+
+Flags:
+
+- `--aws-access-key string`: AWS access key ID
+- `--aws-secret-key string`: AWS secret access key
+- `--aws-session-token string`: AWS session token
+- `--gcp-service-account-json string`: GCP service account JSON or @file
+- `--github-app-id string`: GitHub App ID
+- `--github-installation-id string`: GitHub App installation ID
+- `--github-private-key string`: GitHub App private key PEM or @file
+- `--name string`: new name
+- `--token string`: access token (Forgejo, GitHub, GitLab, Vercel, Netlify, Cloudflare, Vault); - reads stdin
+- `--url string`: new instance or API URL
+
+```sh
+clavis tokens rotate 123e4567 --token -
+```
+
+```sh
+clavis tokens rotate 123e4567 --name "Forgejo (main)"
+```
+
+### clavis tokens test
+
+Usage: `clavis tokens test ID [flags]`
+
+Check that the provider accepts the credential. For Forgejo it also checks Actions access in every repository or organization the connection's syncs push to; `--repo` or `--org` adds one more destination.
+
+Flags:
+
+- `--repo string`: Forgejo repository (owner/name) to check as well
+
+```sh
+clavis tokens test 123e4567 --repo team/web
+```
+
+## AI agents
+
+Let coding agents use secrets through MCP without seeing their values.
+
+### clavis agents
+
+Usage: `clavis agents <command>`
+
+Agent identities let coding agents (Claude Code, Cursor, Codex, ...)
+run approved commands with secrets, through [`clavis mcp`](./mcp),
+without seeing the values. Allowlists are deny-all by default and live
+on the server, so an agent can't edit its own.
+
+```sh
+clavis agents allow coding-agent "npm test"
+```
+
+```sh
+clavis agents ls
+```
+
+### clavis agents allow
+
+Usage: `clavis agents allow IDENTITY COMMAND...`
+
+Approve command patterns for an agent. Patterns support `*` and `?`; a bare `*` is refused.
+
+```sh
+clavis agents allow coding-agent "npm test"
+```
+
+```sh
+clavis agents allow coding-agent "go test ./..." "pnpm dev"
+```
+
+### clavis agents disallow
+
+Usage: `clavis agents disallow IDENTITY [COMMAND...] [flags]`
+
+Aliases: revoke
+
+Remove patterns, or `--clear` to go back to deny-all.
+
+Flags:
+
+- `--clear`: remove every command pattern (deny all)
+
+```sh
+clavis agents disallow coding-agent "pnpm dev"
+```
+
+```sh
+clavis agents disallow coding-agent --clear
+```
+
+### clavis agents ls
+
+Usage: `clavis agents ls`
+
+List agent identities and whether their allowlist is still deny-all.
+
+```sh
+clavis agents ls
+```
+
+### clavis mcp
+
+Usage: `clavis mcp [flags]`
+
+Run a Model Context Protocol server over stdio for Claude Code, Cursor,
+Codex, Windsurf or any MCP client. It offers four tools:
+`list_secrets` (names only), `check_env`, `run_with_secrets` (allowlisted
+commands, masked output) and `request_secret` (asks a human).
+
+With `--agent NAME`, it uses your own `clavis login` to start a one-hour
+agent session held in memory, so the MCP config contains no token.
+
+Flags:
+
+- `--agent string`: agent identity name; starts an in-memory session with your login (env CLAVIS_AGENT)
+- `--sandbox`: run secret-bearing commands in a Linux bubblewrap sandbox and suppress output
+
+Claude Code:
+
+```sh
+claude mcp add clavis -- clavis mcp --agent coding-agent
+```
+
+Any MCP client:
+
+```sh
+clavis mcp --agent coding-agent
+```
+
+Masking reduces accidental leaks but is not a security boundary: an
+allowed command still receives the secrets, and if it runs code the
+agent wrote, the agent could read them. Prefer short-lived credentials
+([leases](./lease)) for agent workflows. A static agent token in
+`CLAVIS_TOKEN` still works for headless agents.
+
+## Server and administration
+
+Run the server and look after it: first-run setup, password resets, backups, keys, upgrades.
+
+### clavis admin
+
+Usage: `clavis admin <command>`
+
+Maintenance commands that work on the database and keys directly. Run
+them on the server (`docker exec clavis clavis admin ...`). Commands
+that change keys or restore data need the server to be stopped.
+
+```sh
+docker exec clavis clavis admin reset-password you@example.com
+```
+
+```sh
+docker exec clavis clavis admin backup --out /data/backup.enc
+```
+
+### clavis admin audit
+
+Usage: `clavis admin audit <command>`
+
+Verify and sign the audit log's hash chain.
+
+### clavis admin audit checkpoint
+
+Usage: `clavis admin audit checkpoint`
+
+Sign the current head of the audit chain with the instance's Ed25519 key.
+
+```sh
+clavis admin audit checkpoint
+```
+
+### clavis admin audit verify
+
+Usage: `clavis admin audit verify`
+
+Recompute the audit hash chain and check signed checkpoints against the instance key. Detecting removal of the chain tail or checkpoints requires an independently retained checkpoint.
+
+```sh
+clavis admin audit verify
+```
+
+### clavis admin backup
+
+Usage: `clavis admin backup [flags]`
+
+Write an encrypted, consistent snapshot of the database (SQLite
+`VACUUM INTO` or `pg_dump`). The backup contains wrapped organization
+keys, so keep the root key separately: without it the backup can't be
+read.
+
+Flags:
+
+- `--config string`: configuration file
+- `-o, --out string`: output backup file
+
+```sh
+clavis admin backup --out clavis-backup.enc
+```
+
+Docker:
+
+```sh
+docker exec clavis clavis admin backup --out /data/backup.enc
+docker cp clavis:/data/backup.enc ./
+```
+
+### clavis admin backup-ui
+
+Usage: `clavis admin backup-ui [flags]`
+
+Open the local browser interface for full database backup and verification. Use --allow-restore on the recovery host to enable offline restore.
+
+Flags:
+
+- `--allow-restore`: enable offline database restoration
+- `--config string`: configuration file
+
+```sh
+clavis admin backup-ui --config /etc/clavis/clavis.yaml
+```
+
+### clavis admin migrate-db
+
+Usage: `clavis admin migrate-db [flags]`
+
+Copy a SQLite database into Postgres. The target is migrated and must be empty unless you pass `--force`.
+
+Flags:
+
+- `--config string`: configuration file for defaults
+- `--force`: replace existing destination rows
+- `--from string`: SQLite database path
+- `--to string`: Postgres DSN
+- `--yes`: skip confirmation
+
+```sh
+clavis admin migrate-db --from ./data/clavis.db --to "$CLAVIS_DB_DSN"
+```
+
+### clavis admin reset-password
+
+Usage: `clavis admin reset-password EMAIL [flags]`
+
+Print a one-time link that sets a new password for a user. Use it when
+someone, including the only owner, is locked out and the server has no
+email (SMTP) configured. The link is valid for 24 hours by default and
+the reset is recorded in the audit log.
+
+Flags:
+
+- `-c, --config string`: path to clavis.yaml
+- `--valid-for duration`: how long the link stays valid (max 168h) (default 24h)
+
+Docker:
+
+```sh
+docker exec clavis clavis admin reset-password you@example.com
+```
+
+Valid for one hour:
+
+```sh
+clavis admin reset-password ada@example.com --valid-for 1h
+```
+
+Anyone with the link can set the password, so send it over a channel you trust.
+
+### clavis admin restore
+
+Usage: `clavis admin restore FILE [flags]`
+
+Restore an encrypted backup while the server is stopped. The previous SQLite database is retained. PostgreSQL requires an empty destination database.
+
+Flags:
+
+- `--config string`: configuration file
+- `--yes`: confirm replacing the database
+
+```sh
+clavis admin restore clavis-backup.enc --yes
+```
+
+### clavis admin rotate-root-key
+
+Usage: `clavis admin rotate-root-key [flags]`
+
+Create (`--init`) or rotate the root key while the server is stopped.
+Every organization key and TOTP secret is re-encrypted, and the old key
+is backed up.
+
+Flags:
+
+- `--config string`: configuration file (default: CLAVIS_CONFIG or data defaults)
+- `--init`: create the root key if it does not exist
+- `--yes`: skip the confirmation prompt
+
+```sh
+clavis admin rotate-root-key --init
+```
+
+```sh
+clavis admin rotate-root-key --yes
+```
+
+```sh
+clavis admin rotate-root-key --config /etc/clavis/clavis.yaml
+```
+
+### clavis admin shamir
+
+Usage: `clavis admin shamir <command>`
+
+Split the root key into shares so that several people must come together to start the server.
+
+### clavis admin shamir split
+
+Usage: `clavis admin shamir split [flags]`
+
+Split the root key into `--shares` pieces, any `--threshold` of which rebuild it. `--seal` removes the root key, so the server won't start until unsealed.
+
+Flags:
+
+- `--config string`: configuration file
+- `--out string`: directory for share files (default .)
+- `--seal`: remove the root key file after writing shares
+- `--shares int`: number of shares (default 5)
+- `--threshold int`: shares required to unseal (default 3)
+- `--yes`: confirm sealing
+
+```sh
+clavis admin shamir split --shares 5 --threshold 3 --out ./shares --seal --yes
+```
+
+Shares are as sensitive as the root key. Store them offline, with different people.
+
+### clavis admin tls-info
+
+Usage: `clavis admin tls-info [flags]`
+
+Show the certificate the server presents: TLS mode, names, issuer,
+expiry, and the SHA-256 fingerprints of the certificate and of its
+public key. Share the fingerprint with your team so they can check it
+when `clavis login` asks them to trust a self-signed server.
+
+With `CLAVIS_ACME_DNS`, it also says whether the Let's Encrypt
+certificate has been issued yet, or whether the temporary self-signed
+one is still in use.
+
+Flags:
+
+- `-c, --config string`: path to clavis.yaml
+
+Docker:
+
+```sh
+docker exec clavis clavis admin tls-info
+```
+
+Machine-readable:
+
+```sh
+clavis admin tls-info --json
+```
+
+### clavis admin unseal
+
+Usage: `clavis admin unseal [flags]`
+
+Rebuild the root key from enough shares, verify it, and let the server start again.
+
+Flags:
+
+- `--config string`: configuration file
+- `--force`: overwrite an existing root key file
+- `--share stringArray`: share file (repeat for each share)
+
+```sh
+clavis admin unseal --share share-01.key --share share-03.key --share share-05.key
+```
+
+Needs `keys.provider=file`.
+
+### clavis admin verify-backup
+
+Usage: `clavis admin verify-backup FILE [flags]`
+
+Check that a backup file can be decrypted with this server's root key
+and read. For SQLite it opens a temporary copy, runs SQLite's integrity
+check and counts organizations, projects, environments and secrets, so
+an empty, truncated or damaged backup is caught. For Postgres it checks
+that the dump is complete. The live database and the backup file are not
+changed.
+
+Run it after each backup, or on a schedule, so you find out that a
+backup is unusable before you need it.
+
+Flags:
+
+- `--config string`: configuration file
+
+```sh
+clavis admin verify-backup clavis-backup.enc
+```
+
+In a script:
+
+```sh
+clavis admin verify-backup clavis-backup.enc --json
+```
+
+### clavis health
+
+Usage: `clavis health [flags]`
+
+A health score with findings: stale and unused secrets, keys without
+rotation, expiring secrets, members without two-factor authentication,
+and identity tokens that never expire. The **Health** page shows the
+same.
+
+```sh
+clavis health
+```
+
+```sh
+clavis health --project web-app
+```
+
+```sh
+clavis health --json
+```
+
+### clavis healthcheck
+
+Usage: `clavis healthcheck [flags]`
+
+Ask the server running on this machine whether it is ready, and exit
+non-zero if it is not. It reads the same settings as `clavis server`, so
+it finds the right port. It asks the plain HTTP port, which answers
+`/readyz` even when the server has TLS on, so no certificate is involved.
+The Docker image runs it as its `HEALTHCHECK`, because the image has no
+shell or `curl`.
+
+Flags:
+
+- `-c, --config string`: path to clavis.yaml
+- `--timeout duration`: how long to wait for an answer (default 3s)
+
+From outside the container:
+
+```sh
+docker exec clavis clavis healthcheck
+```
+
+### clavis server
+
+Usage: `clavis server [flags]`
+
+Run the Clavis server: API, background jobs and the web app, in one
+process. Settings come from environment variables or a `clavis.yaml`
+file. Most people run the Docker image instead; see the install guide.
+
+Flags:
+
+- `-c, --config string`: path to clavis.yaml
+- `--role string`: process role: all, api, or worker (default all)
+
+```sh
+clavis server
+```
+
+```sh
+clavis server --config /etc/clavis/clavis.yaml
+```
+
+Separate API and job workers:
+
+```sh
+clavis server --role=api
+clavis server --role=worker
+```
+
+### clavis setup-token
+
+Usage: `clavis setup-token [flags]`
+
+Print the one-time token that claims a fresh server. Run it where the
+server's data directory is, usually inside the container. The token
+stops working once the owner account exists.
+
+Flags:
+
+- `-c, --config string`: path to clavis.yaml
+
+Docker:
+
+```sh
+docker exec clavis clavis setup-token
+```
+
+Docker on another machine:
+
+```sh
+ssh root@192.168.1.20 docker exec clavis clavis setup-token
+```
+
+Binary install:
+
+```sh
+clavis setup-token --config /etc/clavis/clavis.yaml
+```
+
+To skip this step, set `CLAVIS_SETUP_TOKEN` (24+ characters) before the first start, and optionally `CLAVIS_SETUP_OWNER_EMAIL` to reserve the owner account.
+
+### clavis update
+
+Usage: `clavis update`
+
+Check GitHub for a newer release and show how to install it, based on
+how this copy was installed (Homebrew, Scoop, WinGet, Docker, Helm, a
+package, the install script or a source build). `clavis update` only
+checks; `clavis upgrade` installs.
+
+The CLI also checks once a day by itself and prints a one-line notice
+at most every three days. `CLAVIS_UPDATE_CHECK=false` turns that off; it
+is off in CI.
+
+```sh
+clavis update
+```
+
+### clavis upgrade
+
+Usage: `clavis upgrade [ARCHIVE] [flags]`
+
+Install the latest release, the way this copy was installed:
+
+- **Homebrew, Scoop, WinGet, `go install`**: runs the package manager's
+  upgrade after you confirm.
+- **Install script or downloaded binary**: downloads the release for
+  your system, checks it against the release's `checksums.txt` (and its
+  cosign signature when `cosign` is installed), and replaces itself.
+- **Docker, Helm, .deb, .rpm, .apk, source builds**: prints the command,
+  since those are upgraded outside the CLI.
+
+`clavis update` only checks; `clavis upgrade` installs. With `ARCHIVE`,
+it verifies a release you downloaded yourself with cosign, and
+`--install` puts it in place.
+
+Flags:
+
+- `--bundle string`: with ARCHIVE: Sigstore bundle (default ARCHIVE.sigstore.json)
+- `--download-base string`: where releases are downloaded from, for a mirror (default: GitHub releases)
+- `--identity string`: with ARCHIVE: certificate identity regexp
+- `--install`: with ARCHIVE: replace the running binary after verification
+- `--issuer string`: with ARCHIVE: OIDC issuer
+- `--version string`: version to install (default: the latest release)
+- `-y, --yes`: don't ask before upgrading
+
+```sh
+clavis upgrade
+```
+
+Without the question, for scripts:
+
+```sh
+clavis upgrade --yes
+```
+
+A specific version from a mirror:
+
+```sh
+clavis upgrade --version 0.3.3 --download-base https://mirror.example.com/clavis
+```
+
+Verify a downloaded archive, then install it:
+
+```sh
+clavis upgrade clavis_0.3.3_linux_amd64.tar.gz --install
+```
+
+### clavis version
+
+Usage: `clavis version`
+
+Print the version, commit and build date.
+
+```sh
+clavis version
+```
+
+## Topic: .clavis.yaml
+
+`clavis init` writes `.clavis.yaml` in your repository. Commands look for
+it in the current folder and its parents, so they work from any
+subfolder without flags.
+
+```yaml
+server: https://clavis.example.com
+org: acme
+project: web-app
+env: dev               # default environment
+path: /                # default folder
+run: bin/rails server  # what a plain `clavis run` starts
+branch_envs: true      # use the git branch's preview environment
+cache: true            # encrypted offline cache for `clavis run`
+committed_env_files:   # .env files you commit on purpose (no secrets)
+  - .env.development
+```
+
+| Key | Meaning |
+| --- | --- |
+| `server` | Server URL. Saved by `clavis login`. |
+| `org`, `project` | Organization and project slugs. |
+| `env` | Default environment. `--env` overrides it per command. |
+| `path` | Default folder inside the environment. |
+| `run` | Command started by `clavis run` with no arguments. Quotes and backslashes work as in a shell; pipes and `&&` don't (put those in a script). |
+| `branch_envs` | When `true`, use the preview environment of the current git branch if one exists. See [`clavis env branch`](./env-branch). |
+| `cache` | When `true`, keep an encrypted copy of the last values for offline use. See [offline cache](./offline-cache). |
+| `committed_env_files` | `.env` files that hold no secrets and are committed on purpose, such as the defaults Next.js or Vite read. [`clavis doctor`](./doctor) does not warn about them. A name like `.env` matches in any folder; a path like `config/*.env` matches from the repository root. |
+
+## Which value wins
+
+For server, organization, project and environment, the first one set
+wins:
+
+1. the flag (`--env staging`)
+2. the environment variable (`CLAVIS_ENV=staging`)
+3. `.clavis.yaml`
+4. the default (`dev` for the environment)
+
+Save a default command, then start it:
+
+```sh
+echo 'run: npm run dev' >> .clavis.yaml
+clavis run
+```
+
+## Topic: Environment variables
+
+| Variable | Meaning |
+| --- | --- |
+| `CLAVIS_TOKEN` | Machine or agent token. Used instead of `clavis login`, for CI. |
+| `CLAVIS_SERVER` | Server URL, like `--server`. |
+| `CLAVIS_ORG`, `CLAVIS_PROJECT`, `CLAVIS_ENV` | Like `--org`, `--project`, `--env`. Override `.clavis.yaml`. |
+| `CLAVIS_AGENT` | Agent identity for `clavis mcp`, like `--agent`. |
+| `CLAVIS_CREDENTIAL_FILE` | Keep the login token in this file (mode `0600`) instead of the OS keychain. Useful in containers. |
+| `CLAVIS_CACHE_DIR` | Where the offline cache lives. |
+| `CLAVIS_SERVER_FINGERPRINT` | Expected SHA-256 of a self-signed server's certificate or public key. Trusts it without a prompt. |
+| `CLAVIS_CA_CERT` | PEM file(s) with your own certificate authority, added to the system roots. Separate several with `:`. |
+| `CLAVIS_TRUST_FILE` | Where trusted self-signed servers are stored. Default: `trusted-servers.json` in the config folder. |
+| `NO_COLOR` | Turn off colors. They are also off when output isn't a terminal. |
+
+Server settings (`CLAVIS_TLS`, `CLAVIS_SERVER_BASE_URL`,
+`CLAVIS_SETUP_TOKEN`, ...) are described in the self-hosting guide.
+
+CI with a machine token:
+
+```sh
+export CLAVIS_TOKEN=clv_mt_…
+clavis run --project web-app --env production ./deploy.sh
+```
+
+## Topic: Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | General error |
+| `2` | Wrong usage: unknown flag, missing argument |
+| `3` | Not signed in, or the token expired. Run `clavis login`. |
+| `4` | Signed in, but not allowed to do this |
+| `5` | Not found: organization, project, environment or key |
+| `6` | Validation failed (`clavis check`) |
+| `7` | Leak found (`clavis scan`) |
+
+`clavis run` and `clavis lease run` exit with your command's own exit
+code.
+
+## Topic: Output and scripting
+
+- In a terminal, commands print colored tables and ask before risky
+  changes. When output is piped, colors turn off.
+- `--json` prints machine-readable output on every command that returns
+  data.
+- Writes to a **production** environment show a red banner and ask you to
+  type the project name. In scripts, pass `--yes`. An organization can
+  block CLI writes to production entirely.
+- Every error says how to fix it, for example `Not logged in. Run: clavis login`.
+
+```sh
+clavis secrets ls --json | jq .
+```
+
+## Topic: Offline cache
+
+With `cache: true` in `.clavis.yaml` (`clavis init` sets it),
+`clavis run` saves an AES-256-GCM encrypted copy of the values after each
+successful fetch. If the server can't be reached, it uses that copy for
+up to 24 hours and prints a warning.
+
+The cache key is kept in the OS keychain (or the credential file), and
+each cache is tied to one server, organization, project and environment.
+Set `cache: false` to turn it off for a project. Delete the cache folder
+(or `CLAVIS_CACHE_DIR`) to clear it.
+
+## Topic: Overlays
+
+An overlay overrides selected keys without changing the environment
+itself, for example different endpoints per region. Pass `--overlay` to
+`run`, `export`, `secrets ls` or `secrets get`. Overlays are created in
+the web app and appear as extra columns in the secrets grid.
+
+```sh
+clavis --overlay eu run npm start
+```
+
+```sh
+clavis --overlay us-east export --format dotenv
+```
+
+```sh
+clavis --overlay eu secrets ls --reveal
+```
+
+## Topic: Shell completion
+
+`clavis completion <shell>` prints a completion script for your shell.
+
+zsh:
+
+```sh
+clavis completion zsh > "${fpath[1]}/_clavis"
+```
+
+bash:
+
+```sh
+clavis completion bash | sudo tee /etc/bash_completion.d/clavis > /dev/null
+```
+
+fish:
+
+```sh
+clavis completion fish > ~/.config/fish/completions/clavis.fish
+```
+
+PowerShell:
+
+```sh
+clavis completion powershell | Out-String | Invoke-Expression
+```

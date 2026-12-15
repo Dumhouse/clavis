@@ -63,6 +63,11 @@ your startup file.
 - `clavis help COMMAND` and `clavis COMMAND --help` show one command, from the
   same text as the [CLI reference](./reference/).
 - `clavis help -s WORD` lists every command that mentions a word.
+- `clavis help --all` prints the whole reference as plain markdown, and
+  `clavis help --all --json` as JSON. It is meant for AI assistants and scripts:
+  no colors, no screens, and it always matches the installed version. The docs
+  site publishes the same text as [llms.txt](https://dumhouse.github.io/clavis/llms.txt)
+  and [llms-full.txt](https://dumhouse.github.io/clavis/llms-full.txt).
 - `clavis doctor` checks the setup and says how to fix what's wrong.
 
 ## Commands
@@ -95,6 +100,24 @@ scripts, with `--json`, or when `CLAVIS_TOKEN` is set. `clavis doctor --fix`
 does the same for everything it finds: it offers to sign in, link the folder,
 trust a certificate and install the commit hook, asking before each, then
 checks again.
+
+## Fixing a wrong environment
+
+Added secrets to `dev` but meant `prod`? Move them in one step, then check:
+
+```sh
+clavis secrets mv --all --from dev --to prod   # or name the keys instead of --all
+clavis secrets ls --env prod
+```
+
+Add `--dry-run` to either command to see what would change, and what `mv` would
+overwrite in the target, without changing anything.
+
+`mv` keeps values, kinds and comments, and deletes the source copy (history
+stays, so `clavis secrets rollback KEY` brings it back); add `--copy` to keep
+it. To empty an environment instead, use `clavis secrets rm --all --env dev`; it
+lists the keys and asks you to type the environment name. `clavis import` also
+asks before writing, and says which environment it will write to.
 
 ## `.clavis.yaml`
 

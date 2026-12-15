@@ -80,6 +80,7 @@
         "orgs",
         "members",
         "identities",
+        "ci",
         "access",
         "audit"
       ]
@@ -1071,6 +1072,91 @@
       ]
     },
     {
+      "path": "ci",
+      "slug": "ci",
+      "group": "access",
+      "usage": "clavis ci \u003ccommand\u003e",
+      "summary": "Set up Clavis in CI pipelines",
+      "description": "Set up Clavis in GitHub Actions or GitLab CI without writing the identity and pipeline config by hand.",
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "ci setup"
+      ],
+      "related": [
+        "identities",
+        "setup"
+      ]
+    },
+    {
+      "path": "ci setup",
+      "slug": "ci-setup",
+      "parent": "ci",
+      "group": "access",
+      "usage": "clavis ci setup [github|gitlab] [flags]",
+      "summary": "Create a CI identity and print the pipeline config to paste",
+      "description": "Create a machine identity for a GitHub Actions or GitLab CI pipeline and\nprint the workflow snippet that uses it, ready to paste.\n\nBy default the identity trusts the pipeline's own short-lived OIDC token\nfor one repository (and, if you name one, one branch), so there is no\nlong-lived secret to store in CI. If the platform can't issue an OIDC\ntoken, `--static-token` creates a machine token instead and tells you\nwhere to store it. The identity is limited to the linked project and\nenvironment, and to the Developer role unless you pass `--role`.\n\nIn a terminal anything you leave out is asked, and the repository is\nread from your git remote. In scripts pass the CI system and `--repo`.",
+      "examples": [
+        {
+          "title": "Guided",
+          "run": "clavis ci setup"
+        },
+        {
+          "title": "GitHub Actions, main branch only",
+          "run": "clavis ci setup github --repo acme/web --branch main"
+        },
+        {
+          "title": "Self-hosted GitLab",
+          "run": "clavis ci setup gitlab --repo group/project --issuer https://gitlab.example.com"
+        },
+        {
+          "title": "A token for the CI secret store instead",
+          "run": "clavis ci setup github --static-token"
+        }
+      ],
+      "flags": [
+        {
+          "name": "branch",
+          "type": "string",
+          "usage": "only this branch may use the identity (default: any branch; asked in a terminal)"
+        },
+        {
+          "name": "issuer",
+          "type": "string",
+          "usage": "OIDC issuer, for a self-hosted GitLab (default https://gitlab.com)"
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "usage": "identity name (default: made from the provider and repository)"
+        },
+        {
+          "name": "only-env",
+          "type": "string",
+          "usage": "limit the pipeline to this environment (default: the linked environment)"
+        },
+        {
+          "name": "repo",
+          "type": "string",
+          "usage": "repository: owner/name on GitHub, the project path on GitLab (default: from the git remote)"
+        },
+        {
+          "name": "role",
+          "type": "string",
+          "usage": "what the pipeline may do: Viewer, Developer, ... (default Developer)"
+        },
+        {
+          "name": "static-token",
+          "usage": "create a token for the CI secret store instead of trusting the pipeline's OIDC token"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "identities create",
+        "orgs create"
+      ]
+    },
+    {
       "path": "codegen",
       "slug": "codegen",
       "group": "run",
@@ -1564,17 +1650,21 @@
       "slug": "identities-create",
       "parent": "identities",
       "group": "access",
-      "usage": "clavis identities create NAME [flags]",
+      "usage": "clavis identities create [NAME] [flags]",
       "summary": "Create a machine or workload identity and its first token",
-      "description": "Create a machine identity and print its first token (shown once), or set up keyless OIDC trust.",
+      "description": "Create a machine identity and print its first token (shown once), or set\nup keyless OIDC trust.\n\nIn a terminal, anything you leave out (name, role, project, environment)\nis asked as a plain question, so `clavis identities create` on its own\nwalks you through it. In scripts and for AI agents nothing is asked: pass\nthe options as flags and use `--json` for machine-readable output. Without\n`--role` the identity is a Developer; without `--project` and\n`--only-env` it reaches every project and environment, and tokens\nlast 90 days unless you set `--expires-in-days`.",
       "examples": [
         {
+          "title": "Guided, in a terminal",
+          "run": "clavis identities create"
+        },
+        {
           "title": "Token for a deploy server",
-          "run": "clavis identities create deploy-bot --role Developer --project web-app --identity-env prod"
+          "run": "clavis identities create deploy-bot --role Developer --project web-app --only-env prod"
         },
         {
           "title": "GitHub Actions, no stored token",
-          "run": "clavis identities create github-actions \\\n  --oidc github --repo acme/web --branch main --gh-environment production \\\n  --role Developer --project web-app --identity-env prod"
+          "run": "clavis identities create github-actions \\\n  --oidc github --repo acme/web --branch main --gh-environment production \\\n  --role Developer --project web-app --only-env prod"
         },
         {
           "title": "GitLab CI",
@@ -1586,7 +1676,7 @@
         },
         {
           "title": "AWS IAM role",
-          "run": "clavis identities create aws-ci --aws-account 123456789012 \\\n  --aws-arn 'arn:aws:iam::123456789012:role/github-*' \\\n  --project web-app --identity-env dev"
+          "run": "clavis identities create aws-ci --aws-account 123456789012 \\\n  --aws-arn 'arn:aws:iam::123456789012:role/github-*' \\\n  --project web-app --only-env dev"
         },
         {
           "title": "Google Cloud service account",
@@ -1632,7 +1722,7 @@
         {
           "name": "expires-in-days",
           "type": "int",
-          "usage": "token lifetime (agents default to 1 day, max 7)"
+          "usage": "token lifetime in days (default 90; agents default to 1 day, max 7)"
         },
         {
           "name": "gcp-service-account",
@@ -1647,7 +1737,7 @@
         {
           "name": "identity-env",
           "type": "string",
-          "usage": "environment glob scope"
+          "usage": "same as --only-env (older name, still works)"
         },
         {
           "name": "issuer",
@@ -1670,6 +1760,11 @@
           "usage": "oidc provider preset: github, gitlab, kubernetes, gcp, or generic"
         },
         {
+          "name": "only-env",
+          "type": "string",
+          "usage": "limit the identity to environments matching this name or glob, such as prod or staging-*; default: all"
+        },
+        {
           "name": "repo",
           "type": "string",
           "usage": "repository claim (GitHub owner/name or GitLab project path)"
@@ -1677,7 +1772,7 @@
         {
           "name": "role",
           "type": "string",
-          "usage": "role granted to a machine identity (agents always get read-names + use)"
+          "usage": "what the identity may do: Viewer, Developer, Admin, Owner or a custom role (default Developer; agents always get read-names + use)"
         },
         {
           "name": "type",
@@ -1897,7 +1992,7 @@
         },
         {
           "name": "yes",
-          "usage": "skip production confirmation"
+          "usage": "skip confirmation prompts"
         }
       ],
       "subcommands": [],
@@ -3228,6 +3323,7 @@
         "secrets get",
         "secrets history",
         "secrets ls",
+        "secrets mv",
         "secrets override",
         "secrets rm",
         "secrets rollback",
@@ -3403,6 +3499,63 @@
       ]
     },
     {
+      "path": "secrets mv",
+      "slug": "secrets-mv",
+      "parent": "secrets",
+      "group": "secrets",
+      "usage": "clavis secrets mv [KEY...] [flags]",
+      "summary": "Move secrets to another environment (--copy keeps them in the source)",
+      "description": "Move secrets from one environment to another in the same project, for\nexample after adding them to the wrong one. Values, kinds and comments are\nkept. The source copy is deleted (history stays, so it can be rolled back)\nunless you pass `--copy`. Use `--all` to move everything stored in the\nsource environment; secrets inherited from elsewhere are left alone.\n\nProduction on either side asks for the project name, and in a terminal the\nmove asks for a yes first. In scripts pass `--yes`.",
+      "examples": [
+        {
+          "title": "Fix secrets added to dev instead of prod",
+          "run": "clavis secrets mv --all --from dev --to prod"
+        },
+        {
+          "title": "Move two keys",
+          "run": "clavis secrets mv DATABASE_URL API_KEY --from dev --to prod"
+        },
+        {
+          "title": "Copy instead of move",
+          "run": "clavis secrets mv API_KEY --from dev --to staging --copy"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "usage": "move every secret stored in the source environment"
+        },
+        {
+          "name": "copy",
+          "usage": "copy instead of move: keep the secrets in the source environment"
+        },
+        {
+          "name": "dry-run",
+          "usage": "show what would move, and what it would overwrite, and change nothing"
+        },
+        {
+          "name": "from",
+          "type": "string",
+          "usage": "environment to take the secrets from (default: the current --env)"
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "usage": "environment to put the secrets in"
+        },
+        {
+          "name": "yes",
+          "usage": "skip confirmation"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "secrets rm",
+        "secrets set",
+        "promote"
+      ]
+    },
+    {
       "path": "secrets override",
       "slug": "secrets-override",
       "parent": "secrets",
@@ -3440,15 +3593,31 @@
       "slug": "secrets-rm",
       "parent": "secrets",
       "group": "secrets",
-      "usage": "clavis secrets rm KEY [flags]",
-      "summary": "Delete a secret (soft delete, history kept)",
-      "description": "Delete a secret. It is a soft delete: history is kept and the key can be restored from the web app.",
+      "usage": "clavis secrets rm [KEY] [flags]",
+      "summary": "Delete a secret, or every secret in an environment with --all (soft delete, history kept)",
+      "description": "Delete a secret. It is a soft delete: history is kept and the key can be\nrestored from the web app or with `clavis secrets rollback`.\n\nWith `--all` it deletes every secret stored in the environment, for\nexample after adding secrets to the wrong one. It lists what it will\ndelete and asks you to type the environment name; production also asks\nfor the project name. In scripts pass `--yes`. Secrets inherited from\nanother environment are left alone, and if some deletes fail the rest\nstill go through and the command exits with an error that names them.",
       "examples": [
         {
           "run": "clavis secrets rm OLD_KEY --yes"
+        },
+        {
+          "title": "Clear an environment",
+          "run": "clavis secrets rm --all --env dev"
+        },
+        {
+          "title": "Clear an environment in a script",
+          "run": "clavis secrets rm --all --env dev --yes --json"
         }
       ],
       "flags": [
+        {
+          "name": "all",
+          "usage": "delete every secret in the environment (name it with --env)"
+        },
+        {
+          "name": "dry-run",
+          "usage": "show what would be deleted and change nothing"
+        },
         {
           "name": "yes",
           "usage": "skip confirmation"
@@ -3456,7 +3625,9 @@
       ],
       "subcommands": [],
       "related": [
-        "secrets set"
+        "secrets set",
+        "secrets rollback",
+        "promote"
       ]
     },
     {

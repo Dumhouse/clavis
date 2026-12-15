@@ -94,6 +94,7 @@ func NewRootCommandWithOptions(opts *Options) *cobra.Command {
 	root.AddCommand(newOrgsCommand(opts))
 	root.AddCommand(newMembersCommand(opts))
 	root.AddCommand(newIdentitiesCommand(opts))
+	root.AddCommand(newCICommand(opts))
 	root.AddCommand(newAgentsCommand(opts))
 	root.AddCommand(newMCPCommand(opts))
 	root.AddCommand(newSyncsCommand(opts))
