@@ -141,6 +141,7 @@ export default defineConfig({
         items: [
           { text: 'Download', link: '/download' },
           { text: 'Quickstart', link: '/quickstart' },
+          { text: 'Windows and PowerShell', link: '/guides/windows' },
           { text: 'Using the web app', link: '/web-app' },
           { text: 'Backup and restore', link: '/backups' },
           { text: 'FAQ', link: '/faq' },
