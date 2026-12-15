@@ -1,10 +1,10 @@
 module github.com/dumhouse/clavis/csi
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/container-storage-interface/spec v1.14.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 )
 
 require (
