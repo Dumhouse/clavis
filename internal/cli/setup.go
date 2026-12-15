@@ -129,7 +129,7 @@ func dotenvCandidates(dir string) []string {
 	var found []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !(name == ".env" || strings.HasPrefix(name, ".env.")) {
+		if entry.IsDir() || (name != ".env" && !strings.HasPrefix(name, ".env.")) {
 			continue
 		}
 		switch {

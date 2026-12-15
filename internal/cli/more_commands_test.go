@@ -150,7 +150,7 @@ func mvServer(t *testing.T) (*httptest.Server, func() map[string][]string) {
 			_, _ = fmt.Fprint(w, `{"secrets":[{"key":"A"},{"key":"B"}]}`)
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, base+"/environments/dev/secrets/"):
 			key := strings.TrimPrefix(r.URL.Path, base+"/environments/dev/secrets/")
-			_, _ = fmt.Fprintf(w, `{"key":%q,"value":"v-%s","kind":"secret"}`, key, key)
+			_ = json.NewEncoder(w).Encode(map[string]string{"key": key, "value": "v-" + key, "kind": "secret"})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, base+"/environments/prod/secrets/"):
 			http.Error(w, `{"title":"Not found","status":404}`, http.StatusNotFound)
 		case r.Method == http.MethodPost && r.URL.Path == base+"/environments/prod/secrets":
