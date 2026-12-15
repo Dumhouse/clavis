@@ -1897,7 +1897,7 @@
         },
         {
           "name": "yes",
-          "usage": "skip production confirmation"
+          "usage": "skip confirmation prompts"
         }
       ],
       "subcommands": [],
@@ -3228,6 +3228,7 @@
         "secrets get",
         "secrets history",
         "secrets ls",
+        "secrets mv",
         "secrets override",
         "secrets rm",
         "secrets rollback",
@@ -3403,6 +3404,63 @@
       ]
     },
     {
+      "path": "secrets mv",
+      "slug": "secrets-mv",
+      "parent": "secrets",
+      "group": "secrets",
+      "usage": "clavis secrets mv [KEY...] [flags]",
+      "summary": "Move secrets to another environment (--copy keeps them in the source)",
+      "description": "Move secrets from one environment to another in the same project, for\nexample after adding them to the wrong one. Values, kinds and comments are\nkept. The source copy is deleted (history stays, so it can be rolled back)\nunless you pass `--copy`. Use `--all` to move everything stored in the\nsource environment; secrets inherited from elsewhere are left alone.\n\nProduction on either side asks for the project name, and in a terminal the\nmove asks for a yes first. In scripts pass `--yes`.",
+      "examples": [
+        {
+          "title": "Fix secrets added to dev instead of prod",
+          "run": "clavis secrets mv --all --from dev --to prod"
+        },
+        {
+          "title": "Move two keys",
+          "run": "clavis secrets mv DATABASE_URL API_KEY --from dev --to prod"
+        },
+        {
+          "title": "Copy instead of move",
+          "run": "clavis secrets mv API_KEY --from dev --to staging --copy"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "usage": "move every secret stored in the source environment"
+        },
+        {
+          "name": "copy",
+          "usage": "copy instead of move: keep the secrets in the source environment"
+        },
+        {
+          "name": "dry-run",
+          "usage": "show what would move, and what it would overwrite, and change nothing"
+        },
+        {
+          "name": "from",
+          "type": "string",
+          "usage": "environment to take the secrets from (default: the current --env)"
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "usage": "environment to put the secrets in"
+        },
+        {
+          "name": "yes",
+          "usage": "skip confirmation"
+        }
+      ],
+      "subcommands": [],
+      "related": [
+        "secrets rm",
+        "secrets set",
+        "promote"
+      ]
+    },
+    {
       "path": "secrets override",
       "slug": "secrets-override",
       "parent": "secrets",
@@ -3440,15 +3498,31 @@
       "slug": "secrets-rm",
       "parent": "secrets",
       "group": "secrets",
-      "usage": "clavis secrets rm KEY [flags]",
-      "summary": "Delete a secret (soft delete, history kept)",
-      "description": "Delete a secret. It is a soft delete: history is kept and the key can be restored from the web app.",
+      "usage": "clavis secrets rm [KEY] [flags]",
+      "summary": "Delete a secret, or every secret in an environment with --all (soft delete, history kept)",
+      "description": "Delete a secret. It is a soft delete: history is kept and the key can be\nrestored from the web app or with `clavis secrets rollback`.\n\nWith `--all` it deletes every secret stored in the environment, for\nexample after adding secrets to the wrong one. It lists what it will\ndelete and asks you to type the environment name; production also asks\nfor the project name. In scripts pass `--yes`. Secrets inherited from\nanother environment are left alone, and if some deletes fail the rest\nstill go through and the command exits with an error that names them.",
       "examples": [
         {
           "run": "clavis secrets rm OLD_KEY --yes"
+        },
+        {
+          "title": "Clear an environment",
+          "run": "clavis secrets rm --all --env dev"
+        },
+        {
+          "title": "Clear an environment in a script",
+          "run": "clavis secrets rm --all --env dev --yes --json"
         }
       ],
       "flags": [
+        {
+          "name": "all",
+          "usage": "delete every secret in the environment (name it with --env)"
+        },
+        {
+          "name": "dry-run",
+          "usage": "show what would be deleted and change nothing"
+        },
         {
           "name": "yes",
           "usage": "skip confirmation"
@@ -3456,7 +3530,9 @@
       ],
       "subcommands": [],
       "related": [
-        "secrets set"
+        "secrets set",
+        "secrets rollback",
+        "promote"
       ]
     },
     {

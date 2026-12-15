@@ -10,10 +10,19 @@
 - Commands that need a sign-in or a linked folder now offer to fix it in a
   terminal ("Sign in now?", "Set it up now?") and run again. `clavis doctor
   --fix` offers the same fixes for everything it finds, asking before each.
+- `clavis secrets rm --all` and `clavis secrets mv` take `--dry-run` to preview
+  the change.
+- `clavis secrets mv KEY... --from dev --to prod` (or `--all`) moves secrets
+  between environments to fix a wrong one, and `--copy` keeps the originals.
+  `clavis import` now says which environment it will write to and asks first.
 - `clavis orgs ls` and `clavis orgs create` manage organizations.
 - A rejected or expired sign-in now says to run `clavis login` (or that
   `CLAVIS_TOKEN` was rejected), and `clavis doctor` explains the macOS Local
   Network block.
+- `clavis secrets rm --all --env dev` deletes every secret in an environment,
+  for example after adding them to the wrong one. It lists the keys, asks you
+  to type the environment name, keeps history so keys can be rolled back, and
+  takes `--yes` and `--json` for scripts.
 - When the server can't be reached, CLI commands now say so in plain words
   (and, on macOS, point at the Local Network permission) instead of printing
   the raw connection error.

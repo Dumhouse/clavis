@@ -7,7 +7,7 @@ description: "Every clavis command with its flags and examples."
 
 # CLI reference
 
-<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 137 commands in 12 groups.</p>
+<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 138 commands in 12 groups.</p>
 
 <CliSearch />
 
@@ -48,7 +48,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Read, write, generate, version, roll back and override secrets.</p>
 
 <div class="cli-cards">
-<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">9 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
+<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">10 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
 </div>
 
 ## Backups {#backups}
