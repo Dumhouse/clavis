@@ -45,7 +45,7 @@ import { useOrgEvents } from '@/lib/events'
 import { GenerateSecretDialog, GenerateValueDialog } from '@/pages/generate-dialog'
 import { ImportSecretsDialog } from '@/pages/import-dialog'
 import { CompareEnvironments } from '@/pages/secrets-compare'
-import { envClassNames, envShort, SecretSheet } from '@/pages/secret-sheet'
+import { envClassNames, SecretSheet } from '@/pages/secret-sheet'
 import { isRequired, validateSchemaValue, type SchemaEntry } from '@/lib/schema'
 import { useShortcuts } from '@/lib/use-shortcuts'
 import { cn } from '@/lib/utils'
@@ -1024,7 +1024,7 @@ export function SecretsPage() {
                     {envs.map((env) => (
                       <th key={env.id} scope="col" className="px-3 py-2.5">
                         <span className={cn('env-chip', envClassNames[env.type])}>
-                          {envShort[env.type] ?? env.type}
+                          {env.slug}
                           {env.protected && (
                             <Lock className="ml-1 size-2.5" aria-label="protected" />
                           )}
@@ -1038,7 +1038,7 @@ export function SecretsPage() {
                           scope="col"
                           className="px-3 py-2.5 text-2xs font-semibold uppercase tracking-[0.06em] text-dim"
                         >
-                          {overlaySlug}:{envShort[env.type] ?? env.type}
+                          {overlaySlug}:{env.slug}
                         </th>
                       ))}
                   </tr>
