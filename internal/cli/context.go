@@ -96,7 +96,7 @@ func (r *resolvedContext) notLoggedIn() error {
 			msg += fmt.Sprintf("\nYou are signed in to %s. Use --server %s, set CLAVIS_SERVER=%s, or run `clavis init` to save it in .clavis.yaml.", last, last, last)
 		}
 	}
-	return errors.New(msg)
+	return &notLoggedInError{msg: msg, Server: r.Server}
 }
 
 func (r *resolvedContext) newAnonymousClient() (*client.Client, error) {

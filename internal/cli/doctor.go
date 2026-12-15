@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -49,11 +51,15 @@ type doctorCheck struct {
 const clockSkewLimit = time.Minute
 
 func newDoctorCommand(opts *Options) *cobra.Command {
-	return &cobra.Command{
+	var fix bool
+	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check this computer's Clavis setup and say how to fix problems",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if fix && (opts.JSON || !isInteractive()) {
+				return errors.New("--fix asks before each change, so it needs a terminal; without it doctor only reports")
+			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 			defer cancel()
 			checks := runDoctor(ctx, opts)
@@ -71,12 +77,105 @@ func newDoctorCommand(opts *Options) *cobra.Command {
 			} else {
 				printDoctor(out, checks)
 			}
+			if fix {
+				if applyDoctorFixes(ctx, opts, checks) {
+					ctx2, cancel2 := context.WithTimeout(cmd.Context(), 20*time.Second)
+					defer cancel2()
+					out.Info("")
+					out.Info("Checking again:")
+					checks = runDoctor(ctx2, opts)
+					printDoctor(out, checks)
+					failed = 0
+					for _, check := range checks {
+						if check.Status == doctorFail {
+							failed++
+						}
+					}
+				}
+			}
 			if failed > 0 {
 				return &ExitError{Code: ExitGeneral, Err: fmt.Errorf("%d check(s) failed", failed), Silent: true}
 			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&fix, "fix", false, "offer to fix what it can: sign in, link the folder, trust a certificate, install the commit hook (asks before each)")
+	return cmd
+}
+
+// doctorFixFor names the automatic fix for a check, or "" when only a person
+// can fix it.
+func doctorFixFor(check doctorCheck) string {
+	switch {
+	case check.Name == "Commit hook" && check.Status != doctorOK && strings.Contains(check.Fix, "--install-hook"):
+		return "hook"
+	case check.Name == ".clavis.yaml" && strings.HasPrefix(check.Detail, "none in"):
+		return "setup"
+	case check.Name == "Credential" && check.Status == doctorFail && strings.HasPrefix(check.Detail, "not signed in"):
+		return "login"
+	case check.Name == "Certificate" && check.Status == doctorFail:
+		return "trust"
+	}
+	return ""
+}
+
+// applyDoctorFixes offers each automatic fix in turn and reports whether any
+// was applied.
+func applyDoctorFixes(_ context.Context, opts *Options, checks []doctorCheck) bool {
+	out := opts.output()
+	resolved, _ := opts.resolveContext(false)
+	server := ""
+	if resolved != nil {
+		server = resolved.Server
+	}
+	changed := false
+	for _, check := range checks {
+		action := doctorFixFor(check)
+		if action == "" {
+			continue
+		}
+		var question string
+		switch action {
+		case "hook":
+			question = "Install the git hook that blocks commits containing secrets?"
+		case "setup":
+			question = "Link this folder to a project now (runs clavis setup)?"
+		case "login":
+			question = "Sign in to " + server + " now?"
+		case "trust":
+			question = "Check and trust the certificate of " + server + "?"
+		}
+		out.Info("")
+		ok, err := confirmDefaultYes(question)
+		if err != nil || !ok {
+			continue
+		}
+		switch action {
+		case "hook":
+			if err := installScanHook(); err != nil {
+				out.Warn("%v", err)
+				continue
+			}
+			out.Success("Installed the pre-commit hook")
+		case "setup":
+			if execute([]string{"setup"}, false) != ExitOK {
+				continue
+			}
+		case "login":
+			if execute([]string{"login", "--server", server}, false) != ExitOK {
+				continue
+			}
+		case "trust":
+			if execute([]string{"trust", "add", server}, false) != ExitOK {
+				continue
+			}
+		}
+		changed = true
+	}
+	if !changed {
+		out.Info("Nothing was changed.")
+	}
+	return changed
 }
 
 // runDoctor runs every check in order; later checks are skipped when the
@@ -163,7 +262,7 @@ func runDoctor(ctx context.Context, opts *Options) []doctorCheck {
 	case reach.err != nil:
 		add(doctorCheck{Section: "Server", Name: "Reachable", Status: doctorFail,
 			Detail: reach.err.Error(),
-			Fix:    "Check the address and that the server runs; on the server: docker logs clavis"})
+			Fix:    unreachableFix(reach.err)})
 		return checks
 	default:
 		add(doctorCheck{Section: "Server", Name: "Reachable", Status: doctorOK,
@@ -506,4 +605,19 @@ func printDoctor(out *Output, checks []doctorCheck) {
 	default:
 		_, _ = fmt.Fprintln(out.Out, out.style("Everything looks good.", "34d399"))
 	}
+}
+
+// unreachableFix says what to try for a server that did not answer, based on
+// why the connection failed.
+func unreachableFix(err error) string {
+	switch {
+	case errors.Is(err, syscall.EHOSTUNREACH) && runtime.GOOS == "darwin":
+		return "No route to the server. If ping works, macOS may be blocking this terminal from the local network: " +
+			"System Settings → Privacy & Security → Local Network → turn on your terminal app, then quit it fully (Cmd+Q; iTerm keeps a background process, so end its sessions) and reopen it"
+	case errors.Is(err, syscall.EHOSTUNREACH):
+		return "No route to the server. Check that you are on the same network or VPN as the server"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "The machine answered but nothing is listening on that port. Check that the server runs; on the server: docker logs clavis"
+	}
+	return "Check the address and that the server runs; on the server: docker logs clavis"
 }
