@@ -253,7 +253,7 @@ const security = [
 </script>
 
 <template>
-  <div class="landing">
+  <main class="landing">
     <!-- Hero -->
     <section class="hero rails">
       <div class="container hero-grid">
@@ -379,7 +379,7 @@ const security = [
           </div>
           <div ref="term" class="term">
             <div class="term-bar"><span /><span /><span /><em>{{ flow.label.toLowerCase() }} — zsh</em></div>
-            <pre :aria-label="flow.lines.map((l) => l.s).join('\n')"><template v-for="(l, i) in flow.lines" :key="flow.id + i"><span v-if="shown(i) !== null" :class="'l-' + l.t" aria-hidden="true"><template v-if="l.t === 'cmd'"><b>$ </b></template>{{ shown(i) }}<i v-if="i === lineIdx" class="caret" /></span><template v-if="shown(i) !== null">
+            <pre role="img" :aria-label="flow.lines.map((l) => l.s).join('\n')"><template v-for="(l, i) in flow.lines" :key="flow.id + i"><span v-if="shown(i) !== null" :class="'l-' + l.t" aria-hidden="true"><template v-if="l.t === 'cmd'"><b>$ </b></template>{{ shown(i) }}<i v-if="i === lineIdx" class="caret" /></span><template v-if="shown(i) !== null">
 </template></template><span v-if="lineIdx >= flow.lines.length" aria-hidden="true"><b>$ </b><i class="caret" /></span></pre>
           </div>
           <div class="flow-copy">
@@ -509,7 +509,7 @@ const security = [
         </div>
       </div>
     </section>
-  </div>
+  </main>
 </template>
 
 <style scoped>
@@ -909,6 +909,11 @@ h3 {
 
 .agents-note a {
   color: #6ee7b7;
+  text-decoration: underline;
+}
+
+.head p a {
+  text-decoration: underline;
 }
 
 /* Generic sections */
@@ -1005,7 +1010,7 @@ h3 {
   margin-left: 10px;
   font-style: normal;
   font-size: 12px;
-  color: #71717a;
+  color: #8b8b95;
 }
 
 .term pre {

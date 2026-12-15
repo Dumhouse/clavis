@@ -154,7 +154,7 @@
 .m-chip.red {
   border-color: transparent;
   background: rgb(220 38 38 / 0.1);
-  color: var(--c-bad);
+  color: var(--c-bad-text, var(--c-bad));
 }
 
 .m-chip.amber {
