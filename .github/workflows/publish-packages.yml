@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           python -m unittest -v test_clavis_client
           sed -i "s/^version = .*/version = \"${TAG#v}\"/" pyproject.toml
-          python -m pip install --upgrade build
+          python -m pip install --require-hashes -r requirements-build.txt
           python -m build
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
