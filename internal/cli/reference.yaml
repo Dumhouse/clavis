@@ -41,7 +41,7 @@ groups:
   - id: access
     title: "Team and access"
     description: "Members, machine identities, just-in-time access, and the audit log."
-    commands: [orgs, members, identities, access, audit]
+    commands: [orgs, members, identities, ci, access, audit]
   - id: sets
     title: "Shared sets"
     description: "Values shared by many projects, such as one Stripe key used by several apps."
@@ -912,16 +912,57 @@ commands:
       one, so no long-lived secret sits in CI.
     related: [agents]
 
-  "identities create":
-    description: "Create a machine identity and print its first token (shown once), or set up keyless OIDC trust."
+  ci:
+    description: "Set up Clavis in GitHub Actions or GitLab CI without writing the identity and pipeline config by hand."
+    related: [identities, setup]
+
+  "ci setup":
+    description: |-
+      Create a machine identity for a GitHub Actions or GitLab CI pipeline and
+      print the workflow snippet that uses it, ready to paste.
+
+      By default the identity trusts the pipeline's own short-lived OIDC token
+      for one repository (and, if you name one, one branch), so there is no
+      long-lived secret to store in CI. If the platform can't issue an OIDC
+      token, `--static-token` creates a machine token instead and tells you
+      where to store it. The identity is limited to the linked project and
+      environment, and to the Developer role unless you pass `--role`.
+
+      In a terminal anything you leave out is asked, and the repository is
+      read from your git remote. In scripts pass the CI system and `--repo`.
     examples:
+      - title: "Guided"
+        run: "clavis ci setup"
+      - title: "GitHub Actions, main branch only"
+        run: "clavis ci setup github --repo acme/web --branch main"
+      - title: "Self-hosted GitLab"
+        run: "clavis ci setup gitlab --repo group/project --issuer https://gitlab.example.com"
+      - title: "A token for the CI secret store instead"
+        run: "clavis ci setup github --static-token"
+    related: [identities create, orgs create]
+
+  "identities create":
+    description: |-
+      Create a machine identity and print its first token (shown once), or set
+      up keyless OIDC trust.
+
+      In a terminal, anything you leave out (name, role, project, environment)
+      is asked as a plain question, so `clavis identities create` on its own
+      walks you through it. In scripts and for AI agents nothing is asked: pass
+      the options as flags and use `--json` for machine-readable output. Without
+      `--role` the identity is a Developer; without `--project` and
+      `--only-env` it reaches every project and environment, and tokens
+      last 90 days unless you set `--expires-in-days`.
+    examples:
+      - title: "Guided, in a terminal"
+        run: "clavis identities create"
       - title: "Token for a deploy server"
-        run: "clavis identities create deploy-bot --role Developer --project web-app --identity-env prod"
+        run: "clavis identities create deploy-bot --role Developer --project web-app --only-env prod"
       - title: "GitHub Actions, no stored token"
         run: |-
           clavis identities create github-actions \
             --oidc github --repo acme/web --branch main --gh-environment production \
-            --role Developer --project web-app --identity-env prod
+            --role Developer --project web-app --only-env prod
       - title: "GitLab CI"
         run: |-
           clavis identities create gitlab-ci \
@@ -935,7 +976,7 @@ commands:
         run: |-
           clavis identities create aws-ci --aws-account 123456789012 \
             --aws-arn 'arn:aws:iam::123456789012:role/github-*' \
-            --project web-app --identity-env dev
+            --project web-app --only-env dev
       - title: "Google Cloud service account"
         run: |-
           clavis identities create gcp-deployer \

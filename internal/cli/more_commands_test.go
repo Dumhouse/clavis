@@ -40,6 +40,63 @@ func TestUnreachableFixExplainsWhy(t *testing.T) {
 	}
 }
 
+func TestHelpAllPrintsWholeReference(t *testing.T) {
+	var out bytes.Buffer
+	cmd := NewRootCommand()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"help", "--all"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	text := out.String()
+	for _, want := range []string{"# Clavis CLI reference", "### clavis setup", "### clavis secrets mv", "### clavis orgs create"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("help --all is missing %q", want)
+		}
+	}
+	if strings.Contains(text, "<div") || strings.Contains(text, "\x1b[") {
+		t.Error("help --all must be plain markdown")
+	}
+
+	out.Reset()
+	cmd = NewRootCommand()
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"help", "--all", "--json"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var ref Reference
+	if err := json.Unmarshal(out.Bytes(), &ref); err != nil || len(ref.Commands) == 0 {
+		t.Fatalf("help --all --json: %v", err)
+	}
+}
+
+func TestIdentityOnlyEnvIsAnAliasForIdentityEnv(t *testing.T) {
+	var got map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/orgs/acme/identities" {
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			_, _ = fmt.Fprint(w, `{"identity":{"name":"bot","role":"Developer"},"token":"clv_mt_x"}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	t.Setenv("CLAVIS_TOKEN", "t")
+	for _, flag := range []string{"--only-env", "--identity-env"} {
+		got = nil
+		cmd := NewRootCommand()
+		cmd.SetArgs([]string{"identities", "create", "bot", "--server", server.URL, "--org", "acme", "--role", "Developer", "--project", "web", flag, "prod", "--json"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if got["environment"] != "prod" {
+			t.Fatalf("%s: environment = %v", flag, got["environment"])
+		}
+	}
+}
+
 func TestOrgsCreateAndList(t *testing.T) {
 	var posted map[string]string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

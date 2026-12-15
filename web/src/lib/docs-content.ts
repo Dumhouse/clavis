@@ -63,10 +63,10 @@ export const guides: DocGuide[] = [
       },
       {
         title: 'CI and non-interactive machines',
-        body: 'A CI runner cannot complete the browser login. Create a machine identity scoped to one project and environment, then set its token as CLAVIS_TOKEN. If the repo commits .clavis.yaml, that is the only variable a job needs; add CLAVIS_SERVER when the instance is not on localhost.',
+        body: 'A CI runner cannot complete the browser login. Create a machine identity scoped to one project and environment (in a terminal, clavis identities create asks for each of these), then set its token as CLAVIS_TOKEN. If the repo commits .clavis.yaml, that is the only variable a job needs; add CLAVIS_SERVER when the instance is not on localhost.',
         snippets: [
           {
-            code: 'clavis identities create ci-deploy --role Developer --project web-app --identity-env staging',
+            code: 'clavis identities create ci-deploy --role Developer --project web-app --only-env staging',
           },
           { code: 'export CLAVIS_TOKEN=clv_mt_…\nclavis run npm test' },
         ],
@@ -160,7 +160,7 @@ export const guides: DocGuide[] = [
         body: 'Agent tokens use the clv_at_ prefix, get only read-names + use, expire after one day by default (seven max), and are denied on staging and production.',
         snippets: [
           {
-            code: 'clavis identities create coding-agent --type agent --project web-app --identity-env "*"',
+            code: 'clavis identities create coding-agent --type agent --project web-app --only-env "*"',
           },
         ],
       },
