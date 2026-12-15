@@ -73,3 +73,13 @@ func confirm(prompt string) (bool, error) {
 	line = strings.ToLower(line)
 	return line == "y" || line == "yes", nil
 }
+
+// confirmDefaultYes asks a yes/no question where pressing enter means yes.
+func confirmDefaultYes(prompt string) (bool, error) {
+	line, err := promptLine(prompt + " [Y/n]: ")
+	if err != nil {
+		return false, err
+	}
+	line = strings.ToLower(line)
+	return line == "" || line == "y" || line == "yes", nil
+}

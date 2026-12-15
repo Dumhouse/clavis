@@ -44,8 +44,10 @@ and the setup page fills it in for you.
 
 1. Install the CLI: `brew install dumhouse/tap/clavis` (other systems:
    [Download](./download)).
-2. `clavis login --server <your base URL>`
-3. In your repository: `clavis init`, then `clavis run npm run dev`.
+2. `clavis login --server <your base URL>`, then in your repository run
+   `clavis setup` for a guided walk-through, or `clavis init` to just link the
+   folder.
+3. `clavis run npm run dev`.
 
 All settings are listed in [Self-hosting](./self-hosting), and every HTTPS
 option is explained in [HTTPS and certificates](./https).

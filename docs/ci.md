@@ -39,6 +39,27 @@ Precedence for every setting is: **CLI flag → environment variable →
   when you switch back to interactive use.
 - `.clavis.yaml` is safe to commit; it never contains secrets.
 
+## Fastest setup: `clavis ci setup`
+
+For GitHub Actions and GitLab CI, one command creates the identity and prints
+the pipeline config to paste:
+
+```sh
+clavis ci setup github      # or: clavis ci setup gitlab
+```
+
+In a terminal it reads the repository from your git remote and asks what is
+left (which branch, if only one may use it). By default the identity trusts the
+pipeline's own short-lived OIDC token for that repository, so there is no
+secret to store in CI. It is limited to the linked project and environment and
+to the Developer role (`--role` changes that). For a self-hosted GitLab add
+`--issuer https://gitlab.example.com`. If your platform can't issue an OIDC
+token, `--static-token` creates a machine token and tells you where to store
+it. In scripts pass the CI system and `--repo owner/name`; `--json` returns the
+identity, the token (static mode) and the workflow text.
+
+The sections below explain each part, for when you want to do it by hand.
+
 ## Create the token
 
 1. Open **Agents & machines** in the web app.
@@ -47,11 +68,26 @@ Precedence for every setting is: **CLI flag → environment variable →
    scope and shortest expiry that work.
 4. Copy the `clv_mt_…` token once and store it in the CI secret store.
 
-The same operation from the CLI:
+The same operation from the CLI. In a terminal, run it with nothing else and it
+asks for the name, what the identity may do, which project and which
+environment, in plain words:
 
 ```sh
-clavis identities create ci-deploy --role Developer --project web-app --identity-env staging
+clavis identities create
 ```
+
+In scripts and for AI agents nothing is asked; pass everything as flags:
+
+```sh
+clavis identities create ci-deploy --role Developer --project web-app --only-env staging
+```
+
+Without `--role` the identity is a Developer. Without `--project` and
+`--only-env` it can reach every project and environment, so set both to
+the narrowest scope that works. Tokens last 90 days unless you pass
+`--expires-in-days`. The command prints the token once, how to use it
+(`CLAVIS_TOKEN=<token> clavis run -- <your command>`), and how to revoke it
+with `clavis identities revoke NAME`. Add `--json` for machine-readable output.
 
 Tokens are stored hashed and cannot be read again. Rotate them on the same page
 or with `clavis identities` commands.

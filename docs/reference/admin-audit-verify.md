@@ -19,7 +19,7 @@ clavis admin audit verify
 
 </div>
 
-Recompute the audit hash chain and check signed checkpoints. Any edited or deleted event breaks the chain.
+Recompute the audit hash chain and check signed checkpoints against the instance key. Detecting removal of the chain tail or checkpoints requires an independently retained checkpoint.
 
 ## Examples
 

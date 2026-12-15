@@ -63,6 +63,11 @@ your startup file.
 - `clavis help COMMAND` and `clavis COMMAND --help` show one command, from the
   same text as the [CLI reference](./reference/).
 - `clavis help -s WORD` lists every command that mentions a word.
+- `clavis help --all` prints the whole reference as plain markdown, and
+  `clavis help --all --json` as JSON. It is meant for AI assistants and scripts:
+  no colors, no screens, and it always matches the installed version. The docs
+  site publishes the same text as [llms.txt](https://dumhouse.github.io/clavis/llms.txt)
+  and [llms-full.txt](https://dumhouse.github.io/clavis/llms-full.txt).
 - `clavis doctor` checks the setup and says how to fix what's wrong.
 
 ## Commands
@@ -72,7 +77,8 @@ usage, flags and examples. It is generated from the command tree and
 `internal/cli/reference.yaml`, the same source as `clavis <command> --help`,
 so it always matches the binary. Run `make docs-cli` after changing a command.
 
-The everyday loop:
+The first time, `clavis setup` walks you through sign-in, picking or creating
+an organization and project, and adding secrets. After that, the everyday loop:
 
 ```sh
 clavis login --server https://clavis.example.com
@@ -84,6 +90,34 @@ clavis run npm run dev      # your command, with secrets as env vars
 the first word of your command, so `clavis run rails s -p 3001` passes
 `-p 3001` to Rails. Clavis flags go before the command
 (`clavis run --env staging npm start`).
+
+## When something is missing
+
+In a terminal, a command that needs a sign-in or a linked folder offers to fix
+it and then runs again: "You are not signed in to … Sign in now?" or "This
+folder is not linked to a project yet. Set it up now?". Nothing is asked in
+scripts, with `--json`, or when `CLAVIS_TOKEN` is set. `clavis doctor --fix`
+does the same for everything it finds: it offers to sign in, link the folder,
+trust a certificate and install the commit hook, asking before each, then
+checks again.
+
+## Fixing a wrong environment
+
+Added secrets to `dev` but meant `prod`? Move them in one step, then check:
+
+```sh
+clavis secrets mv --all --from dev --to prod   # or name the keys instead of --all
+clavis secrets ls --env prod
+```
+
+Add `--dry-run` to either command to see what would change, and what `mv` would
+overwrite in the target, without changing anything.
+
+`mv` keeps values, kinds and comments, and deletes the source copy (history
+stays, so `clavis secrets rollback KEY` brings it back); add `--copy` to keep
+it. To empty an environment instead, use `clavis secrets rm --all --env dev`; it
+lists the keys and asks you to type the environment name. `clavis import` also
+asks before writing, and says which environment it will write to.
 
 ## `.clavis.yaml`
 
@@ -117,7 +151,8 @@ The MCP server exposes tools to AI coding agents:
 It authenticates as an **agent identity** holding only `secrets:read-names` + `secrets:use`. `clavis mcp --agent NAME` starts a one-hour session for that identity with your own `clavis login` and keeps it in memory, so no agent token is written to the MCP config. Logging out ends it. Static agent tokens (`CLAVIS_TOKEN=clv_at_…`) remain for headless agents.
 
 - **Command allowlist is required and deny-all by default.** A human approves patterns (e.g. `npm test`, `go test ./...`, `pnpm dev`) in the UI or with `clavis agents allow`. Allowlists are stored server-side on the identity, not only in `.clavis.yaml`, so the agent can't edit its own allowlist.
-- Agents get development/preview environments by default; production requires an explicit org policy.
+- Agent identities can use development and preview environments. Staging and production are denied.
 - Every call is audited with the agent's identity and the exact command.
 - **Scope of the guarantee:** Clavis controls what reaches the agent through MCP. An agent with an unrestricted shell running as you can do anything you can; the guarantee holds when the agent's shell is sandboxed.
-- **Limitation (stated in docs and UI):** an allowed command still receives the secrets. If that command runs code the agent wrote (e.g. a test file), the agent could exfiltrate values. Masking is a convenience, not a security boundary. Prefer dynamic, short-lived credentials for agent workflows.
+- On Linux, add `--sandbox` to isolate the child process and suppress its output. [Sandbox requirements](./agents).
+- **Limitation:** an allowed command still receives the secrets. If that command runs code the agent wrote (e.g. a test file), the agent could exfiltrate values. Masking is a convenience, not a security boundary. Prefer dynamic, short-lived credentials for agent workflows.

@@ -65,12 +65,15 @@ func NewRootCommandWithOptions(opts *Options) *cobra.Command {
 	root.AddCommand(newLoginCommand(opts))
 	root.AddCommand(newLogoutCommand(opts))
 	root.AddCommand(newWhoamiCommand(opts))
+	root.AddCommand(newSetupCommand(opts))
 	root.AddCommand(newInitCommand(opts))
 	root.AddCommand(newUnlinkCommand(opts))
 	root.AddCommand(newSecretsCommand(opts))
 	root.AddCommand(newEnvCommand(opts))
 	root.AddCommand(newRunCommand(opts))
 	root.AddCommand(newExportCommand(opts))
+	root.AddCommand(newPortableBackupCommand(opts))
+	root.AddCommand(newPortableRestoreCommand(opts))
 	root.AddCommand(newImportCommand(opts))
 	root.AddCommand(newCheckCommand(opts))
 	root.AddCommand(newPromoteCommand(opts))
@@ -88,8 +91,10 @@ func NewRootCommandWithOptions(opts *Options) *cobra.Command {
 	root.AddCommand(newSchemaCommand(opts))
 	root.AddCommand(newCodegenCommand(opts))
 	root.AddCommand(newAdminCommand(opts))
+	root.AddCommand(newOrgsCommand(opts))
 	root.AddCommand(newMembersCommand(opts))
 	root.AddCommand(newIdentitiesCommand(opts))
+	root.AddCommand(newCICommand(opts))
 	root.AddCommand(newAgentsCommand(opts))
 	root.AddCommand(newMCPCommand(opts))
 	root.AddCommand(newSyncsCommand(opts))
@@ -104,25 +109,38 @@ func NewRootCommandWithOptions(opts *Options) *cobra.Command {
 
 // Execute runs the CLI and returns a stable exit code.
 func Execute() int {
+	return execute(os.Args[1:], true)
+}
+
+// execute runs one command. When it fails because the person is not signed in
+// or the folder is not linked, and a person is at a terminal, it offers to fix
+// that and then runs the command again once.
+func execute(args []string, allowRecovery bool) int {
 	opts := &Options{}
 	root := NewRootCommandWithOptions(opts)
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
+	root.SetArgs(args)
 	err := root.Execute()
-	if cmd, _, findErr := root.Find(os.Args[1:]); findErr == nil && cmd != root {
+	top := ""
+	if cmd, _, findErr := root.Find(args); findErr == nil && cmd != root {
 		// The top-level command name decides whether a note may be printed.
-		top := cmd
-		for top.Parent() != nil && top.Parent() != root {
-			top = top.Parent()
+		topCmd := cmd
+		for topCmd.Parent() != nil && topCmd.Parent() != root {
+			topCmd = topCmd.Parent()
 		}
-		maybeNotifyUpdate(context.Background(), opts, top.Name())
+		top = topCmd.Name()
+		maybeNotifyUpdate(context.Background(), opts, top)
 	}
 	if err != nil {
 		var exit *ExitError
 		if errors.As(err, &exit) && exit.Silent {
 			return exit.Code
 		}
-		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		if allowRecovery && offerRecovery(err, top, opts) {
+			return execute(args, false)
+		}
+		printError(err, opts, func(format string, args ...any) { fmt.Fprintf(os.Stderr, format, args...) })
 		return ExitCode(err)
 	}
 	return ExitOK

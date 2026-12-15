@@ -25,13 +25,14 @@ Link the current folder to an organization, project and default
 environment by writing [`.clavis.yaml`](./clavis-yaml). The file holds no
 secrets, so commit it: everyone on the team then gets the same context.
 
-`init` asks for anything it can't work out, offers to import an existing
-`.env`, and detects how to start your app (`package.json` scripts,
+`init` asks for anything it can't work out, lets you create an
+organization or project when none fits, and detects how to start your app (`package.json` scripts,
 `bin/rails`, `manage.py`, `artisan`, `go.mod`, `Cargo.toml`, Maven,
 Gradle, Docker Compose) so a plain `clavis run` works right away.
 
 Run it again to point the folder at another project or environment.
-`clavis link` is the same command.
+`clavis link` is the same command. For the full first-run walk-through,
+including secrets, use [`clavis setup`](./setup).
 
 ## Examples
 

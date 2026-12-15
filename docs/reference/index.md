@@ -7,7 +7,7 @@ description: "Every clavis command with its flags and examples."
 
 # CLI reference
 
-<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 129 commands in 11 groups.</p>
+<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 140 commands in 12 groups.</p>
 
 <CliSearch />
 
@@ -20,6 +20,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Sign in, link a folder to a project, and check who you are.</p>
 
 <div class="cli-cards">
+<a class="cli-card" href="./setup"><span class="cli-card-name"><code>clavis setup</code></span><span class="cli-card-text">Guided setup: sign in, pick or create a project, add secrets</span></a>
 <a class="cli-card" href="./login"><span class="cli-card-name"><code>clavis login</code></span><span class="cli-card-text">Sign in with a browser (device code)</span></a>
 <a class="cli-card" href="./logout"><span class="cli-card-name"><code>clavis logout</code></span><span class="cli-card-text">Sign out and delete the saved token</span></a>
 <a class="cli-card" href="./whoami"><span class="cli-card-name"><code>clavis whoami</code></span><span class="cli-card-text">Show the signed-in user and organizations</span></a>
@@ -47,7 +48,16 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Read, write, generate, version, roll back and override secrets.</p>
 
 <div class="cli-cards">
-<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">9 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
+<a class="cli-card" href="./secrets"><span class="cli-card-name"><code>clavis secrets</code><span class="cli-card-meta">10 commands</span></span><span class="cli-card-text">Manage secrets in the linked project</span></a>
+</div>
+
+## Backups {#backups}
+
+<p class="cli-group-text">Save encrypted archives and restore project secrets.</p>
+
+<div class="cli-cards">
+<a class="cli-card" href="./backup"><span class="cli-card-name"><code>clavis backup</code><span class="cli-card-meta">1 commands</span></span><span class="cli-card-text">Save an encrypted archive of project secrets</span></a>
+<a class="cli-card" href="./restore"><span class="cli-card-name"><code>clavis restore</code></span><span class="cli-card-text">Preview or restore an encrypted project archive</span></a>
 </div>
 
 ## Import and scan {#import}
@@ -82,8 +92,10 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Members, machine identities, just-in-time access, and the audit log.</p>
 
 <div class="cli-cards">
+<a class="cli-card" href="./orgs"><span class="cli-card-name"><code>clavis orgs</code><span class="cli-card-meta">2 commands</span></span><span class="cli-card-text">List and create organizations</span></a>
 <a class="cli-card" href="./members"><span class="cli-card-name"><code>clavis members</code><span class="cli-card-meta">4 commands</span></span><span class="cli-card-text">Inspect organization members</span></a>
 <a class="cli-card" href="./identities"><span class="cli-card-name"><code>clavis identities</code><span class="cli-card-meta">3 commands</span></span><span class="cli-card-text">Manage machine and workload identities</span></a>
+<a class="cli-card" href="./ci"><span class="cli-card-name"><code>clavis ci</code><span class="cli-card-meta">1 commands</span></span><span class="cli-card-text">Set up Clavis in CI pipelines</span></a>
 <a class="cli-card" href="./access"><span class="cli-card-name"><code>clavis access</code><span class="cli-card-meta">7 commands</span></span><span class="cli-card-text">Explain, request, approve and review access</span></a>
 <a class="cli-card" href="./audit"><span class="cli-card-name"><code>clavis audit</code><span class="cli-card-meta">1 commands</span></span><span class="cli-card-text">Read the organization audit log</span></a>
 </div>
@@ -124,7 +136,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <a class="cli-card" href="./server"><span class="cli-card-name"><code>clavis server</code></span><span class="cli-card-text">Run the Clavis server</span></a>
 <a class="cli-card" href="./healthcheck"><span class="cli-card-name"><code>clavis healthcheck</code></span><span class="cli-card-text">Check that the server on this machine is ready</span></a>
 <a class="cli-card" href="./setup-token"><span class="cli-card-name"><code>clavis setup-token</code></span><span class="cli-card-text">Print the one-time first-run setup token</span></a>
-<a class="cli-card" href="./admin"><span class="cli-card-name"><code>clavis admin</code><span class="cli-card-meta">10 commands</span></span><span class="cli-card-text">Instance administration</span></a>
+<a class="cli-card" href="./admin"><span class="cli-card-name"><code>clavis admin</code><span class="cli-card-meta">11 commands</span></span><span class="cli-card-text">Instance administration</span></a>
 <a class="cli-card" href="./health"><span class="cli-card-name"><code>clavis health</code></span><span class="cli-card-text">Show organization health findings</span></a>
 <a class="cli-card" href="./update"><span class="cli-card-name"><code>clavis update</code></span><span class="cli-card-text">Check for a new release and show how to upgrade</span></a>
 <a class="cli-card" href="./upgrade"><span class="cli-card-name"><code>clavis upgrade</code></span><span class="cli-card-text">Install the latest Clavis release</span></a>

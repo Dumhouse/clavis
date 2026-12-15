@@ -29,10 +29,17 @@ sandbox, which is how MCP clients start stdio servers. For that to hold, no
 agent credential may sit in a file the agent can read. That is why the
 recommended setup below puts no token in the MCP config.
 
+## Teach an agent the CLI
+
+An agent can learn every command from the installed binary: `clavis help --all`
+prints the full reference as plain markdown (`--json` for JSON). The docs site
+publishes the same text as `llms.txt` and `llms-full.txt`. Commands that ask
+questions in a terminal never ask when output is piped, so agents pass flags.
+
 ## Create an agent
 
 ```sh
-clavis identities create claude-code --type agent --project web-app --identity-env '*'
+clavis identities create claude-code --type agent --project web-app --only-env '*'
 clavis agents allow claude-code "go test ./..." "npm test" "pnpm dev"
 ```
 
@@ -65,6 +72,15 @@ your login stays valid.
 Project, org and environment come from `.clavis.yaml` in the repo (or
 `CLAVIS_ORG`, `CLAVIS_PROJECT`, `CLAVIS_ENV`). `CLAVIS_AGENT` can replace the
 `--agent` flag.
+
+On Linux, add `--sandbox` to isolate secret-bearing child commands using
+[bubblewrap](https://github.com/containers/bubblewrap). This mode requires
+`/usr/bin/bwrap` and working user namespaces. Commands have no host network,
+run in disposable scratch space without the project directory, and return no
+stdout or stderr. Only the installed system tools and required runtime paths
+are mounted read-only. This mode is intended for commands that can work offline
+without accessing the checkout. Use trusted commands even in this mode since
+exit status and timing are still visible.
 
 ### Claude Code
 
@@ -149,7 +165,11 @@ the same way. Restart the client after changing the configuration.
   argument-level policy. Prefer exact commands and short-lived tokens.
 - **Agents are not sandboxed by Clavis.** Clavis controls which Clavis values a
   command can receive; it does not restrict filesystem, network, or process
-  access. Use your agent's sandbox for that.
+  access. Run the MCP server and its child commands in an OS-enforced sandbox
+  with fail-closed outbound network restrictions and an isolated, disposable
+  writable filesystem. Account for all network paths and allow only the Clavis
+  connection needed by the MCP server; an allowed command inherits that
+  access unless it is isolated separately. Keep the command allowlist narrow.
 - **Development and preview are still real environments.** They may contain
   shared staging credentials. Put high-value credentials behind dynamic,
   short-lived issuance and keep production out of agent scope.

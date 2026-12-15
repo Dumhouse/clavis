@@ -97,9 +97,12 @@ func newIdentitiesCreateCommand(opts *Options) *cobra.Command {
 		expiresInDays     int
 	)
 	cmd := &cobra.Command{
-		Use:   "create NAME",
+		Use:   "create [NAME]",
 		Short: "Create a machine or workload identity and its first token",
-		Args:  cobra.ExactArgs(1),
+		Long: "Create a non-human identity, such as a deploy server or CI job, and print its token once.\n\n" +
+			"In a terminal, anything you leave out (name, role, project, environment) is asked\n" +
+			"as a question. In scripts, pass every option as a flag; nothing is asked.",
+		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := opts.output()
 			resolved, err := opts.resolveContext(false)
@@ -107,14 +110,31 @@ func newIdentitiesCreateCommand(opts *Options) *cobra.Command {
 				return err
 			}
 			if resolved.Org == "" {
-				return fmt.Errorf("no organization: pass --org or run `clavis init`")
+				return fmt.Errorf("no organization: pass --org or run `clavis setup`")
 			}
 			c, err := resolved.newClient()
 			if err != nil {
 				return err
 			}
+			name := ""
+			if len(args) > 0 {
+				name = args[0]
+			}
+			guided := interactiveTerminal() && !opts.JSON && identityType == "machine"
+			if name == "" && !guided {
+				return fmt.Errorf("pass a name for the identity, for example: clavis identities create deploy-bot --role Developer")
+			}
+			if guided {
+				answers, err := askIdentityOptions(cmd, c, resolved, identityAnswers{
+					Name: name, Role: role, Project: project, Environment: environment,
+				})
+				if err != nil {
+					return err
+				}
+				name, role, project, environment = answers.Name, answers.Role, answers.Project, answers.Environment
+			}
 			body := map[string]any{
-				"name": args[0], "type": identityType, "role": role,
+				"name": name, "type": identityType, "role": role,
 				"project": project, "environment": environment,
 			}
 			if expiresInDays > 0 {
@@ -146,14 +166,25 @@ func newIdentitiesCreateCommand(opts *Options) *cobra.Command {
 				return out.PrintJSON(result)
 			}
 			out.Success("Created identity %s.", result.Identity.Name)
+			out.Info("Role: %s   Project: %s   Environment: %s",
+				firstNonEmpty(result.Identity.Role, "Developer"),
+				firstNonEmpty(project, "all projects"),
+				firstNonEmpty(environment, "all environments"))
 			if result.Token != "" {
 				out.Info("Token (shown once): %s", result.Token)
+				out.Info("")
+				out.Warn("Copy the token now. Clavis can't show it again; if you lose it, create a new one.")
+				out.Info("Use it on the machine that runs your app:")
+				out.Info("  CLAVIS_TOKEN=<token> clavis run -- <your command>")
+				out.Info("It expires after 90 days unless you set --expires-in-days. Revoke it with: clavis identities revoke %s", result.Identity.Name)
+			} else {
+				out.Info("No token was issued: this identity signs in through its OIDC or AWS trust, so your pipeline needs no stored secret.")
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&identityType, "type", "machine", "machine or agent")
-	cmd.Flags().StringVar(&role, "role", "", "role granted to a machine identity (agents always get read-names + use)")
+	cmd.Flags().StringVar(&role, "role", "", "what the identity may do: Viewer, Developer, Admin, Owner or a custom role (default Developer; agents always get read-names + use)")
 	cmd.Flags().StringVar(&oidc, "oidc", "", "oidc provider preset: github, gitlab, kubernetes, gcp, or generic")
 	cmd.Flags().StringVar(&issuer, "issuer", "", "OIDC issuer URL")
 	cmd.Flags().StringVar(&audience, "audience", "", "OIDC audience (default clavis for GitHub/GitLab)")
@@ -167,9 +198,10 @@ func newIdentitiesCreateCommand(opts *Options) *cobra.Command {
 	cmd.Flags().StringVar(&awsARN, "aws-arn", "", "AWS ARN glob for SigV4 trust")
 	cmd.Flags().StringVar(&awsUserID, "aws-user-id", "", "AWS user ID glob for SigV4 trust")
 	cmd.Flags().StringArrayVar(&claims, "claim", nil, "additional OIDC claim condition key=value")
-	cmd.Flags().StringVar(&project, "project", "", "project slug scope")
-	cmd.Flags().StringVar(&environment, "identity-env", "", "environment glob scope")
-	cmd.Flags().IntVar(&expiresInDays, "expires-in-days", 0, "token lifetime (agents default to 1 day, max 7)")
+	cmd.Flags().StringVar(&project, "project", "", "limit the identity to one project (slug); default: all projects")
+	cmd.Flags().StringVar(&environment, "only-env", "", "limit the identity to environments matching this name or glob, such as prod or staging-*; default: all")
+	cmd.Flags().StringVar(&environment, "identity-env", "", "same as --only-env (older name, still works)")
+	cmd.Flags().IntVar(&expiresInDays, "expires-in-days", 0, "token lifetime in days (default 90; agents default to 1 day, max 7)")
 	return cmd
 }
 
@@ -313,4 +345,116 @@ func normalizeRef(branch string) string {
 		return branch
 	}
 	return "refs/heads/" + branch
+}
+
+type identityAnswers struct {
+	Name        string
+	Role        string
+	Project     string
+	Environment string
+}
+
+// askIdentityOptions asks, in plain words, for whatever the flags left out.
+// Flags that were passed are never asked about again.
+func askIdentityOptions(cmd *cobra.Command, c apiClient, resolved *resolvedContext, in identityAnswers) (identityAnswers, error) {
+	ctx := cmd.Context()
+	flags := cmd.Flags()
+	var err error
+	if in.Name == "" {
+		in.Name, err = promptLine("Name for this identity (for example deploy-server or github-ci): ")
+		if err != nil {
+			return in, err
+		}
+		if in.Name == "" {
+			return in, fmt.Errorf("a name is required")
+		}
+	}
+	if !flags.Changed("role") {
+		roles := []string{"Developer", "Viewer", "Admin", "Owner"}
+		var list struct {
+			Roles []struct {
+				Name    string `json:"name"`
+				Builtin bool   `json:"builtin"`
+			} `json:"roles"`
+		}
+		// Listing roles needs a permission; fall back to the built-in ones.
+		if c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(resolved.Org)+"/roles", &list) == nil {
+			for _, role := range list.Roles {
+				if !role.Builtin {
+					roles = append(roles, role.Name)
+				}
+			}
+		}
+		labels := make([]string, len(roles))
+		for i, role := range roles {
+			labels[i] = role + identityRoleHint(role)
+		}
+		index, err := promptChoice("What may it do?", labels, 0)
+		if err != nil {
+			return in, err
+		}
+		in.Role = roles[index]
+	}
+	if !flags.Changed("project") {
+		var list struct {
+			Projects []struct {
+				Slug string `json:"slug"`
+				Name string `json:"name"`
+			} `json:"projects"`
+		}
+		if err := c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(resolved.Org)+"/projects", &list); err == nil && len(list.Projects) > 0 {
+			labels := []string{"All projects in " + resolved.Org}
+			defaultIdx := 0
+			for i, project := range list.Projects {
+				labels = append(labels, fmt.Sprintf("%s (%s)", project.Name, project.Slug))
+				if project.Slug == resolved.Project {
+					defaultIdx = i + 1
+				}
+			}
+			index, err := promptChoice("Which project can it use?", labels, defaultIdx)
+			if err != nil {
+				return in, err
+			}
+			if index > 0 {
+				in.Project = list.Projects[index-1].Slug
+			}
+		}
+	}
+	if !flags.Changed("identity-env") && !flags.Changed("only-env") && in.Project != "" {
+		var detail struct {
+			Environments []struct {
+				Slug string `json:"slug"`
+				Type string `json:"type"`
+			} `json:"environments"`
+		}
+		path := "/api/v1/orgs/" + url.PathEscape(resolved.Org) + "/projects/" + url.PathEscape(in.Project)
+		if err := c.Get(ctx, path, &detail); err == nil && len(detail.Environments) > 0 {
+			labels := []string{"All environments"}
+			for _, env := range detail.Environments {
+				labels = append(labels, fmt.Sprintf("%s only (%s)", env.Slug, env.Type))
+			}
+			index, err := promptChoice("Which environment can it use?", labels, 0)
+			if err != nil {
+				return in, err
+			}
+			if index > 0 {
+				in.Environment = detail.Environments[index-1].Slug
+			}
+		}
+	}
+	return in, nil
+}
+
+func identityRoleHint(role string) string {
+	switch role {
+	case "Developer":
+		return " - read and write secrets (usual choice for deploys and CI)"
+	case "Viewer":
+		return " - read only"
+	case "Admin":
+		return " - manage projects, members and tokens"
+	case "Owner":
+		return " - full control of the organization"
+	}
+	return " - custom role"
 }

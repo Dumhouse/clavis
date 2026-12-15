@@ -14,19 +14,34 @@ description: "Create a machine or workload identity and its first token"
 <div class="cli-usage">
 
 ```sh
-clavis identities create NAME [flags]
+clavis identities create [NAME] [flags]
 ```
 
 </div>
 
-Create a machine identity and print its first token (shown once), or set up keyless OIDC trust.
+Create a machine identity and print its first token (shown once), or set
+up keyless OIDC trust.
+
+In a terminal, anything you leave out (name, role, project, environment)
+is asked as a plain question, so `clavis identities create` on its own
+walks you through it. In scripts and for AI agents nothing is asked: pass
+the options as flags and use `--json` for machine-readable output. Without
+`--role` the identity is a Developer; without `--project` and
+`--only-env` it reaches every project and environment, and tokens
+last 90 days unless you set `--expires-in-days`.
 
 ## Examples
+
+<p class="cli-example-title">Guided, in a terminal</p>
+
+```sh
+clavis identities create
+```
 
 <p class="cli-example-title">Token for a deploy server</p>
 
 ```sh
-clavis identities create deploy-bot --role Developer --project web-app --identity-env prod
+clavis identities create deploy-bot --role Developer --project web-app --only-env prod
 ```
 
 <p class="cli-example-title">GitHub Actions, no stored token</p>
@@ -34,7 +49,7 @@ clavis identities create deploy-bot --role Developer --project web-app --identit
 ```sh
 clavis identities create github-actions \
   --oidc github --repo acme/web --branch main --gh-environment production \
-  --role Developer --project web-app --identity-env prod
+  --role Developer --project web-app --only-env prod
 ```
 
 <p class="cli-example-title">GitLab CI</p>
@@ -57,7 +72,7 @@ clavis identities create k8s-deployer \
 ```sh
 clavis identities create aws-ci --aws-account 123456789012 \
   --aws-arn 'arn:aws:iam::123456789012:role/github-*' \
-  --project web-app --identity-env dev
+  --project web-app --only-env dev
 ```
 
 <p class="cli-example-title">Google Cloud service account</p>
@@ -84,16 +99,17 @@ clavis identities create ci \
 <div class="cli-flag" id="flag-aws-user-id"><dt><code>--aws-user-id string</code></dt><dd>AWS user ID glob for SigV4 trust</dd></div>
 <div class="cli-flag" id="flag-branch"><dt><code>--branch string</code></dt><dd>branch claim</dd></div>
 <div class="cli-flag" id="flag-claim"><dt><code>--claim stringArray</code></dt><dd>additional OIDC claim condition key=value</dd></div>
-<div class="cli-flag" id="flag-expires-in-days"><dt><code>--expires-in-days int</code></dt><dd>token lifetime (agents default to 1 day, max 7)</dd></div>
+<div class="cli-flag" id="flag-expires-in-days"><dt><code>--expires-in-days int</code></dt><dd>token lifetime in days (default 90; agents default to 1 day, max 7)</dd></div>
 <div class="cli-flag" id="flag-gcp-service-account"><dt><code>--gcp-service-account string</code></dt><dd>GCP service account email claim</dd></div>
 <div class="cli-flag" id="flag-gh-environment"><dt><code>--gh-environment string</code></dt><dd>GitHub environment claim</dd></div>
-<div class="cli-flag" id="flag-identity-env"><dt><code>--identity-env string</code></dt><dd>environment glob scope</dd></div>
+<div class="cli-flag" id="flag-identity-env"><dt><code>--identity-env string</code></dt><dd>same as --only-env (older name, still works)</dd></div>
 <div class="cli-flag" id="flag-issuer"><dt><code>--issuer string</code></dt><dd>OIDC issuer URL</dd></div>
 <div class="cli-flag" id="flag-k8s-namespace"><dt><code>--k8s-namespace string</code></dt><dd>Kubernetes namespace for service account auth</dd></div>
 <div class="cli-flag" id="flag-k8s-service-account"><dt><code>--k8s-service-account string</code></dt><dd>Kubernetes service account name</dd></div>
 <div class="cli-flag" id="flag-oidc"><dt><code>--oidc string</code></dt><dd>oidc provider preset: github, gitlab, kubernetes, gcp, or generic</dd></div>
+<div class="cli-flag" id="flag-only-env"><dt><code>--only-env string</code></dt><dd>limit the identity to environments matching this name or glob, such as prod or staging-*; default: all</dd></div>
 <div class="cli-flag" id="flag-repo"><dt><code>--repo string</code></dt><dd>repository claim (GitHub owner/name or GitLab project path)</dd></div>
-<div class="cli-flag" id="flag-role"><dt><code>--role string</code></dt><dd>role granted to a machine identity (agents always get read-names + use)</dd></div>
+<div class="cli-flag" id="flag-role"><dt><code>--role string</code></dt><dd>what the identity may do: Viewer, Developer, Admin, Owner or a custom role (default Developer; agents always get read-names + use)</dd></div>
 <div class="cli-flag" id="flag-type"><dt><code>--type string</code></dt><dd>machine or agent <span class="cli-default">Default: <code>machine</code></span></dd></div>
 </dl>
 

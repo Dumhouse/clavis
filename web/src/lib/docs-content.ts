@@ -37,8 +37,8 @@ export const guides: DocGuide[] = [
       },
       {
         title: 'Link this repository to a project',
-        body: 'This writes .clavis.yaml (project, environment defaults) — commit it. It never contains secret values.',
-        snippets: [{ code: 'clavis init --project-name "Web App"' }],
+        body: 'clavis setup is the guided way: it signs you in, lets you pick or create a project, and imports your .env files. To only link the folder, run clavis init. Both write .clavis.yaml (project, environment defaults) — commit it. It never contains secret values.',
+        snippets: [{ code: 'clavis setup' }, { code: 'clavis init --project-name "Web App"' }],
       },
       {
         title: 'Add and read secrets',
@@ -63,10 +63,10 @@ export const guides: DocGuide[] = [
       },
       {
         title: 'CI and non-interactive machines',
-        body: 'A CI runner cannot complete the browser login. Create a machine identity scoped to one project and environment, then set its token as CLAVIS_TOKEN. If the repo commits .clavis.yaml, that is the only variable a job needs; add CLAVIS_SERVER when the instance is not on localhost.',
+        body: 'A CI runner cannot complete the browser login. Create a machine identity scoped to one project and environment (in a terminal, clavis identities create asks for each of these), then set its token as CLAVIS_TOKEN. If the repo commits .clavis.yaml, that is the only variable a job needs; add CLAVIS_SERVER when the instance is not on localhost.',
         snippets: [
           {
-            code: 'clavis identities create ci-deploy --role Developer --project web-app --identity-env staging',
+            code: 'clavis identities create ci-deploy --role Developer --project web-app --only-env staging',
           },
           { code: 'export CLAVIS_TOKEN=clv_mt_…\nclavis run npm test' },
         ],
@@ -76,6 +76,41 @@ export const guides: DocGuide[] = [
       title: 'Never commit values',
       body: 'Commit .clavis.yaml and clavis.schema.yaml; keep .env files, tokens, and anything containing values out of git. clavis scan --install-hook is a good pre-commit backstop.',
     },
+  },
+  {
+    id: 'backups',
+    title: 'Backup and restore',
+    summary: 'Save encrypted project archives, preview restores, and recover a full instance.',
+    tags: ['backup', 'restore', 'archive', 'recovery key', 'disaster recovery'],
+    steps: [
+      {
+        title: 'Back up a project or all accessible projects',
+        body: 'Open Backups inside a project, or open Backups from the sidebar for all environments where you can read secret values. Generate a recovery key and keep it separate from the encrypted archive.',
+        snippets: [
+          { code: 'clavis backup keygen --out recovery.key' },
+          {
+            code: 'clavis backup --org acme --project web-app --key-file recovery.key --out web.clvportable',
+          },
+          { code: 'clavis backup --all --key-file recovery.key --out accessible.clvportable' },
+        ],
+      },
+      {
+        title: 'Preview and restore project secrets',
+        body: 'In Backups, choose the encrypted archive and provide its recovery key. Preview the destinations before restoring. Existing keys get a new version and unlisted keys stay in place.',
+        snippets: [
+          { code: 'clavis restore web.clvportable --key-file recovery.key' },
+          { code: 'clavis restore web.clvportable --key-file recovery.key --yes' },
+        ],
+      },
+      {
+        title: 'Recover a full instance',
+        body: 'The instance operator can open the local recovery interface on the host. Keep the root key and server configuration separately. Stop Clavis and its workers before restoring, and use an empty PostgreSQL destination.',
+        snippets: [
+          { code: 'clavis admin backup-ui --config /etc/clavis/clavis.yaml' },
+          { code: 'clavis admin backup-ui --config /etc/clavis/clavis.yaml --allow-restore' },
+        ],
+      },
+    ],
   },
   {
     id: 'schema',
@@ -125,7 +160,7 @@ export const guides: DocGuide[] = [
         body: 'Agent tokens use the clv_at_ prefix, get only read-names + use, expire after one day by default (seven max), and are denied on staging and production.',
         snippets: [
           {
-            code: 'clavis identities create coding-agent --type agent --project web-app --identity-env "*"',
+            code: 'clavis identities create coding-agent --type agent --project web-app --only-env "*"',
           },
         ],
       },

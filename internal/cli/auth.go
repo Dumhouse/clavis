@@ -43,7 +43,11 @@ func newLoginCommand(opts *Options) *cobra.Command {
 		Short: "Sign in with a browser (device code)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLogin(cmd, opts, !noBrowser)
+			if err := runLogin(cmd, opts, !noBrowser); err != nil {
+				return err
+			}
+			offerSetupAfterLogin(cmd, opts)
+			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&noBrowser, "no-browser", false, "do not open the browser automatically")
@@ -222,7 +226,8 @@ func newInitCommand(opts *Options) *cobra.Command {
 		Short:   "Link this directory to a project",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runInit(cmd, opts, projectName)
+			_, err := linkProject(cmd, opts, projectName, false)
+			return err
 		},
 	}
 	cmd.Flags().StringVar(&projectName, "project-name", "", "create a project with this name if none exist")
@@ -248,17 +253,22 @@ func newUnlinkCommand(opts *Options) *cobra.Command {
 	}
 }
 
-func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
+// linkProject picks (or creates) the org, project and environment and writes
+// .clavis.yaml. With wizard set it always asks which project to use, so a new
+// folder can get a new project, and it leaves the "what next" hints to the
+// caller. It returns the context the folder is now linked to.
+func linkProject(cmd *cobra.Command, opts *Options, projectName string, wizard bool) (*resolvedContext, error) {
 	ctx := cmd.Context()
 	out := opts.output()
 	resolved, err := opts.resolveContext(false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c, err := resolved.newClient()
 	if err != nil {
-		return err
+		return nil, err
 	}
+	canPrompt := isInteractive()
 
 	var orgList struct {
 		Orgs []struct {
@@ -267,27 +277,59 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 		} `json:"orgs"`
 	}
 	if err := c.Get(ctx, "/api/v1/orgs", &orgList); err != nil {
-		return err
+		return nil, err
 	}
-	if len(orgList.Orgs) == 0 {
-		return errors.New("you do not belong to an organization yet; create one with `clavis orgs create` or the web UI")
+	if len(orgList.Orgs) == 0 && !canPrompt {
+		return nil, errors.New("you do not belong to an organization yet; create one in the web UI or run `clavis setup` in a terminal")
 	}
 	orgIdx := indexBySlug(resolved.Org, orgSlugs(orgList.Orgs))
 	if orgIdx < 0 {
-		if len(orgList.Orgs) == 1 {
+		switch {
+		case len(orgList.Orgs) == 0:
+			orgIdx = -1
+		case len(orgList.Orgs) == 1:
 			orgIdx = 0
-		} else {
-			labels := make([]string, len(orgList.Orgs))
+		default:
+			labels := make([]string, len(orgList.Orgs), len(orgList.Orgs)+1)
 			for i, org := range orgList.Orgs {
 				labels[i] = fmt.Sprintf("%s (%s)", org.Name, org.Slug)
 			}
+			if canPrompt {
+				labels = append(labels, "+ Create a new organization…")
+			}
 			orgIdx, err = promptChoice("Organization:", labels, 0)
 			if err != nil {
-				return err
+				return nil, err
+			}
+			if orgIdx >= len(orgList.Orgs) {
+				orgIdx = -1
 			}
 		}
 	}
-	orgSlug := orgList.Orgs[orgIdx].Slug
+	var orgSlug string
+	if orgIdx < 0 {
+		if len(orgList.Orgs) == 0 {
+			out.Info("You are not in an organization yet. Organizations group your projects and teammates.")
+		}
+		name, err := promptLine("New organization name: ")
+		if err != nil {
+			return nil, err
+		}
+		if name == "" {
+			return nil, errors.New("organization name is required")
+		}
+		var created struct {
+			Slug string `json:"slug"`
+		}
+		if err := c.Post(ctx, "/api/v1/orgs", map[string]string{"name": name, "slug": slugify(name)}, &created); err != nil {
+			return nil, err
+		}
+		out.Success("Created organization %s", created.Slug)
+		orgSlug = created.Slug
+		orgList.Orgs = nil
+	} else {
+		orgSlug = orgList.Orgs[orgIdx].Slug
+	}
 
 	var projectList struct {
 		Projects []struct {
@@ -295,13 +337,18 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 			Name string `json:"name"`
 		} `json:"projects"`
 	}
-	if err := c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(orgSlug)+"/projects", &projectList); err != nil {
-		return err
+	if len(orgList.Orgs) > 0 || orgIdx >= 0 {
+		if err := c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(orgSlug)+"/projects", &projectList); err != nil {
+			return nil, err
+		}
 	}
-	if len(projectList.Projects) == 0 {
-		name := projectName
+	if selected := firstNonEmpty(opts.Project, os.Getenv("CLAVIS_PROJECT")); selected != "" && indexBySlug(selected, projectSlugs(projectList.Projects)) < 0 {
+		return nil, fmt.Errorf("project %q was not found in organization %q", selected, orgSlug)
+	}
+	createProject := func(name string) error {
 		if name == "" {
-			name, err = promptLine("No projects yet. New project name: ")
+			var err error
+			name, err = promptLine("New project name: ")
 			if err != nil {
 				return err
 			}
@@ -317,24 +364,43 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 		if err := c.Post(ctx, "/api/v1/orgs/"+url.PathEscape(orgSlug)+"/projects", body, &created); err != nil {
 			return err
 		}
+		out.Success("Created project %s with its default environments", created.Slug)
 		projectList.Projects = append(projectList.Projects, struct {
 			Slug string `json:"slug"`
 			Name string `json:"name"`
 		}{Slug: created.Slug, Name: created.Name})
+		return nil
 	}
-
 	projectIdx := indexBySlug(resolved.Project, projectSlugs(projectList.Projects))
 	if projectIdx < 0 {
-		if len(projectList.Projects) == 1 {
+		switch {
+		case len(projectList.Projects) == 0:
+			if projectName == "" {
+				out.Info("This organization has no projects yet. A project holds the secrets for one app.")
+			}
+			if err := createProject(projectName); err != nil {
+				return nil, err
+			}
 			projectIdx = 0
-		} else {
-			labels := make([]string, len(projectList.Projects))
+		case len(projectList.Projects) == 1 && !wizard:
+			projectIdx = 0
+		default:
+			labels := make([]string, len(projectList.Projects), len(projectList.Projects)+1)
 			for i, project := range projectList.Projects {
 				labels[i] = fmt.Sprintf("%s (%s)", project.Name, project.Slug)
 			}
+			if canPrompt {
+				labels = append(labels, "+ Create a new project…")
+			}
 			projectIdx, err = promptChoice("Project:", labels, 0)
 			if err != nil {
-				return err
+				return nil, err
+			}
+			if projectIdx >= len(projectList.Projects) {
+				if err := createProject(projectName); err != nil {
+					return nil, err
+				}
+				projectIdx = len(projectList.Projects) - 1
 			}
 		}
 	}
@@ -348,7 +414,7 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 		} `json:"environments"`
 	}
 	if err := c.Get(ctx, "/api/v1/orgs/"+url.PathEscape(orgSlug)+"/projects/"+url.PathEscape(projectSlug), &detail); err != nil {
-		return err
+		return nil, err
 	}
 	envSlug := "dev"
 	if len(detail.Environments) > 0 {
@@ -365,7 +431,7 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 			}
 			idx, err := promptChoice("Default environment:", labels, 0)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			envSlug = detail.Environments[idx].Slug
 		}
@@ -395,10 +461,15 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 	}
 	path, err := writeProjectConfig(".", cfg)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	linked := *resolved
+	linked.Org, linked.Project, linked.Env = orgSlug, projectSlug, envSlug
 	out.Success("Linked this directory to %s/%s (%s)", orgSlug, projectSlug, envSlug)
 	out.Info("Wrote %s", path)
+	if wizard {
+		return &linked, nil
+	}
 	switch {
 	case detected:
 		out.Info("Detected your dev command: %s (change run: in %s)", runCommand, projectConfigName)
@@ -409,7 +480,7 @@ func runInit(cmd *cobra.Command, opts *Options, projectName string) error {
 		out.Info("Next: clavis run <your command>, for example: clavis run npm run dev")
 		out.Info("Tip: set run: <command> in %s and a plain `clavis run` starts it", projectConfigName)
 	}
-	return nil
+	return &linked, nil
 }
 
 func orgSlugs(orgs []struct {
@@ -465,4 +536,25 @@ func slugify(value string) string {
 		}
 	}
 	return string(out)
+}
+
+// offerSetupAfterLogin suggests the guided setup when someone signs in from a
+// folder that is not linked to a project yet. It never fails the login.
+func offerSetupAfterLogin(cmd *cobra.Command, opts *Options) {
+	if opts.JSON || !interactiveTerminal() {
+		return
+	}
+	if _, path, err := loadProjectConfig("."); err != nil || path != "" {
+		return
+	}
+	out := opts.output()
+	out.Info("")
+	yes, err := confirmDefaultYes("This folder is not linked to a project yet. Set it up now?")
+	if err != nil || !yes {
+		out.Info("Link it later with: clavis setup")
+		return
+	}
+	if err := setupAfterSignIn(cmd, opts, ""); err != nil {
+		out.Warn("Setup stopped: %v. Run `clavis setup` to continue.", err)
+	}
 }

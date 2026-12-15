@@ -119,6 +119,16 @@ func newImportCommand(opts *Options) *cobra.Command {
 			if err := requireProductionConfirmation(cmd.Context(), opts, c, resolved, "import", yes); err != nil {
 				return err
 			}
+			if !yes && !opts.JSON && interactiveTerminal() {
+				ok, err := confirmDefaultYes(fmt.Sprintf("Import %d keys into %s/%s/%s?", len(entries), resolved.Org, resolved.Project, resolved.Env))
+				if err != nil {
+					return err
+				}
+				if !ok {
+					out.Info("Cancelled. Use --env to pick another environment.")
+					return nil
+				}
+			}
 			imported := 0
 			for _, entry := range entries {
 				entryMessage := message
@@ -140,7 +150,7 @@ func newImportCommand(opts *Options) *cobra.Command {
 	cmd.Flags().StringVar(&folder, "folder", "", "target folder for imported keys")
 	cmd.Flags().StringVar(&mapFile, "map", "", "YAML/JSON key and folder mapping file")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "preview new, changed, and unchanged keys without writing")
-	cmd.Flags().BoolVar(&yes, "yes", false, "skip production confirmation")
+	cmd.Flags().BoolVar(&yes, "yes", false, "skip confirmation prompts")
 	cmd.Flags().StringVar(&token, "token", "", "provider token (or provider-specific environment variable)")
 	cmd.Flags().StringVar(&baseURL, "base-url", "", "provider base URL")
 	cmd.Flags().StringVar(&remoteProject, "remote-project", "", "remote project/workspace ID")

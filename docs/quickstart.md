@@ -124,6 +124,16 @@ setup and [agents.md](agents.md) for agent identities.
 
 ## 5. Run with secrets
 
+The quickest way is the guided setup. It signs you in, lets you pick or create
+an organization and project, imports your `.env` files, and offers a git hook
+that blocks commits containing secrets:
+
+```sh
+clavis setup
+```
+
+Prefer to do each step yourself? These commands are what `setup` runs for you:
+
 ```sh
 # Sign in with the browser device flow; the token is stored in the OS keychain.
 clavis login --server http://localhost   # :8080 for the binary

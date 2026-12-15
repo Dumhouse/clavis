@@ -28,6 +28,7 @@ that change keys or restore data need the server to be stopped.
 <div class="cli-cards cli-cards-list">
 <a class="cli-card" href="./admin-audit"><span class="cli-card-name"><code>clavis admin audit</code><span class="cli-card-meta">2 commands</span></span><span class="cli-card-text">Audit log administration</span></a>
 <a class="cli-card" href="./admin-backup"><span class="cli-card-name"><code>clavis admin backup</code></span><span class="cli-card-text">Create an encrypted consistent database backup</span></a>
+<a class="cli-card" href="./admin-backup-ui"><span class="cli-card-name"><code>clavis admin backup-ui</code></span><span class="cli-card-text">Open the local instance backup and recovery interface</span></a>
 <a class="cli-card" href="./admin-migrate-db"><span class="cli-card-name"><code>clavis admin migrate-db</code></span><span class="cli-card-text">Copy a SQLite database into Postgres</span></a>
 <a class="cli-card" href="./admin-reset-password"><span class="cli-card-name"><code>clavis admin reset-password</code></span><span class="cli-card-text">Print a one-time password reset link for a user (no email needed)</span></a>
 <a class="cli-card" href="./admin-restore"><span class="cli-card-name"><code>clavis admin restore</code></span><span class="cli-card-text">Restore an encrypted database backup</span></a>
