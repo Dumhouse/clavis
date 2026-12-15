@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- `clavis setup` is a guided first run: it signs you in, lets you pick or
+  create an organization, project and environment, imports your `.env` files
+  or lets you type secrets in, and offers the pre-commit hook. `clavis login`
+  offers to continue into it from a folder that is not linked yet, and
+  `clavis init` can now create an organization or project when none fits.
+- Commands that need a sign-in or a linked folder now offer to fix it in a
+  terminal ("Sign in now?", "Set it up now?") and run again. `clavis doctor
+  --fix` offers the same fixes for everything it finds, asking before each.
+- `clavis orgs ls` and `clavis orgs create` manage organizations.
+- A rejected or expired sign-in now says to run `clavis login` (or that
+  `CLAVIS_TOKEN` was rejected), and `clavis doctor` explains the macOS Local
+  Network block.
+- When the server can't be reached, CLI commands now say so in plain words
+  (and, on macOS, point at the Local Network permission) instead of printing
+  the raw connection error.
 ### Added
 
 - Every authorization denial (`403`) is recorded as an `authz.denied` event in

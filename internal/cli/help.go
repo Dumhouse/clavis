@@ -107,6 +107,9 @@ func installHelp(root *cobra.Command, opts *Options) {
 	})
 }
 
+// isInteractive reports whether prompts can be shown; tests replace it.
+var isInteractive = interactiveTerminal
+
 func interactiveTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("TERM") != "dumb"
 }

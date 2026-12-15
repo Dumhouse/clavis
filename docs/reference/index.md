@@ -7,7 +7,7 @@ description: "Every clavis command with its flags and examples."
 
 # CLI reference
 
-<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 133 commands in 12 groups.</p>
+<p class="cli-lead">Every <code>clavis</code> command, its flags, and examples you can copy. The same text is shown by <code>clavis &lt;command&gt; --help</code>. 137 commands in 12 groups.</p>
 
 <CliSearch />
 
@@ -20,6 +20,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Sign in, link a folder to a project, and check who you are.</p>
 
 <div class="cli-cards">
+<a class="cli-card" href="./setup"><span class="cli-card-name"><code>clavis setup</code></span><span class="cli-card-text">Guided setup: sign in, pick or create a project, add secrets</span></a>
 <a class="cli-card" href="./login"><span class="cli-card-name"><code>clavis login</code></span><span class="cli-card-text">Sign in with a browser (device code)</span></a>
 <a class="cli-card" href="./logout"><span class="cli-card-name"><code>clavis logout</code></span><span class="cli-card-text">Sign out and delete the saved token</span></a>
 <a class="cli-card" href="./whoami"><span class="cli-card-name"><code>clavis whoami</code></span><span class="cli-card-text">Show the signed-in user and organizations</span></a>
@@ -91,6 +92,7 @@ Start with the [quickstart](../quickstart): install the CLI, `clavis login`, `cl
 <p class="cli-group-text">Members, machine identities, just-in-time access, and the audit log.</p>
 
 <div class="cli-cards">
+<a class="cli-card" href="./orgs"><span class="cli-card-name"><code>clavis orgs</code><span class="cli-card-meta">2 commands</span></span><span class="cli-card-text">List and create organizations</span></a>
 <a class="cli-card" href="./members"><span class="cli-card-name"><code>clavis members</code><span class="cli-card-meta">4 commands</span></span><span class="cli-card-text">Inspect organization members</span></a>
 <a class="cli-card" href="./identities"><span class="cli-card-name"><code>clavis identities</code><span class="cli-card-meta">3 commands</span></span><span class="cli-card-text">Manage machine and workload identities</span></a>
 <a class="cli-card" href="./access"><span class="cli-card-name"><code>clavis access</code><span class="cli-card-meta">7 commands</span></span><span class="cli-card-text">Explain, request, approve and review access</span></a>

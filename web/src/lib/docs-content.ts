@@ -37,8 +37,8 @@ export const guides: DocGuide[] = [
       },
       {
         title: 'Link this repository to a project',
-        body: 'This writes .clavis.yaml (project, environment defaults) — commit it. It never contains secret values.',
-        snippets: [{ code: 'clavis init --project-name "Web App"' }],
+        body: 'clavis setup is the guided way: it signs you in, lets you pick or create a project, and imports your .env files. To only link the folder, run clavis init. Both write .clavis.yaml (project, environment defaults) — commit it. It never contains secret values.',
+        snippets: [{ code: 'clavis setup' }, { code: 'clavis init --project-name "Web App"' }],
       },
       {
         title: 'Add and read secrets',

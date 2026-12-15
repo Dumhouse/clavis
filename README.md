@@ -85,6 +85,8 @@ All methods, including `go install`, are listed in the [CLI docs](https://dumhou
 3. Link a repo and run your app with secrets injected:
 
 ```sh
+clavis setup                   # guided: sign in, pick a project, add secrets
+# or step by step:
 clavis login
 clavis init --project web-app --env development
 clavis run pnpm dev            # output is masked against injected values
