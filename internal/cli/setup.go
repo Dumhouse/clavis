@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 )
+
+var errSetupCanceled = errors.New("setup canceled")
 
 func newSetupCommand(opts *Options) *cobra.Command {
 	var projectName string
@@ -35,8 +39,12 @@ func runSetup(cmd *cobra.Command, opts *Options, projectName string) error {
 	out := opts.output()
 	out.Info("Let's get this folder set up. Press Ctrl+C at any time to stop.")
 	out.Info("")
-	out.Info("Step 1 of 4: sign in")
+	out.Info("Step 1 of 4: connect to Clavis and sign in")
 	if err := ensureSignedIn(cmd, opts); err != nil {
+		if errors.Is(err, errSetupCanceled) {
+			out.Info("Setup paused. Run clavis setup again when you're ready.")
+			return nil
+		}
 		return err
 	}
 	return setupAfterSignIn(cmd, opts, projectName)
@@ -76,10 +84,19 @@ func setupAfterSignIn(cmd *cobra.Command, opts *Options, projectName string) err
 // offers to try another address.
 func ensureSignedIn(cmd *cobra.Command, opts *Options) error {
 	out := opts.output()
-	for range 3 {
+	askedServer := false
+	for {
 		resolved, err := opts.resolveContext(false)
 		if err != nil {
 			return err
+		}
+		if resolved.ServerFrom == defaultServerSource && !askedServer {
+			askedServer = true
+			opts.ServerURL, err = chooseSetupServer(out)
+			if err != nil {
+				return err
+			}
+			continue
 		}
 		var failure error
 		if resolved.Token == "" {
@@ -102,21 +119,92 @@ func ensureSignedIn(cmd *cobra.Command, opts *Options) error {
 		if failure == nil {
 			return nil
 		}
-		friendly := friendlyNetworkError(failure)
-		if friendly == "" {
+		message := friendlyNetworkError(failure)
+		retry := "Try this server again"
+		var ownerSetup *ownerSetupRequired
+		if errors.As(failure, &ownerSetup) {
+			message = ownerSetup.Error()
+			retry = "I created the owner account. Continue to sign in"
+		}
+		var wrongServer *deviceLoginUnavailable
+		if errors.As(failure, &wrongServer) {
+			message = wrongServer.Error()
+		}
+		if message == "" {
 			return failure
 		}
-		fmt.Fprintln(os.Stderr, friendly)
-		address, promptErr := promptLine("Try a different server address? (Enter to stop): ")
-		if promptErr != nil || address == "" {
-			return failure
+		out.Hint("%s", message)
+		choice, err := promptChoice("What would you like to do?", []string{
+			retry, "Connect to a different Clavis server", "Exit setup",
+		}, 0)
+		if err != nil {
+			return promptFailure(err)
+		}
+		if choice == 2 {
+			return errSetupCanceled
+		}
+		if choice == 1 {
+			address, err := promptSetupServerURL(out)
+			if err != nil {
+				return err
+			}
+			if address != "" {
+				opts.ServerURL = address
+			}
+		}
+	}
+}
+
+// promptFailure treats end of input as the user leaving setup and returns any
+// other read error as is.
+func promptFailure(err error) error {
+	if errors.Is(err, io.EOF) {
+		return errSetupCanceled
+	}
+	return err
+}
+
+func chooseSetupServer(out *Output) (string, error) {
+	out.Info("Joining a team? Ask the person who invited you or your administrator for your team's Clavis sign-in URL.")
+	out.Info("If you have an invitation, open it in your browser and use the address of the Clavis site it takes you to.")
+	out.Info("If you don't have an instance yet and want to run your own, choose a server on this computer.")
+	for {
+		choice, err := promptChoice("Where is your Clavis server?", []string{
+			"Connect to an existing Clavis server", "Use a server on this computer", "Exit setup",
+		}, 0)
+		if err != nil {
+			return "", promptFailure(err)
+		}
+		if choice == 2 {
+			return "", errSetupCanceled
+		}
+		if choice == 1 {
+			return defaultServer, nil
+		}
+		address, err := promptSetupServerURL(out)
+		if err != nil || address != "" {
+			return address, err
+		}
+	}
+}
+
+func promptSetupServerURL(out *Output) (string, error) {
+	for {
+		address, err := promptLine("Paste the address of your team's Clavis sign-in page (Enter to go back): ")
+		if err != nil {
+			return "", promptFailure(err)
+		}
+		if address == "" {
+			return "", nil
 		}
 		if !strings.Contains(address, "://") {
 			address = "https://" + address
 		}
-		opts.ServerURL = address
+		if u, err := url.Parse(address); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil {
+			return u.Scheme + "://" + u.Host, nil
+		}
+		out.Hint("Enter a complete HTTP or HTTPS server URL, including your team's hostname. Ask your Clavis administrator if you're unsure.")
 	}
-	return errors.New("could not reach a Clavis server")
 }
 
 // dotenvCandidates lists real env files in the current folder, leaving out

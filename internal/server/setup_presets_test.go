@@ -1,13 +1,20 @@
 package server_test
 
 import (
+	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dumhouse/clavis/internal/config"
+	"github.com/dumhouse/clavis/internal/crypto"
+	"github.com/dumhouse/clavis/internal/server"
+	"github.com/dumhouse/clavis/internal/store/storetest"
 )
 
 const presetToken = "preset-token-0123456789-abcdef"
@@ -16,6 +23,56 @@ func setupBody(email string) map[string]string {
 	return map[string]string{
 		"token": presetToken, "email": email, "name": "Owner",
 		"password": "correct horse battery staple", "org_name": "Acme",
+	}
+}
+
+func TestSetupNoticeAfterRestart(t *testing.T) {
+	st := storetest.Open(t)
+	key, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Server.Addr = "127.0.0.1:0"
+	cfg.Server.BaseURL = "http://localhost:8080"
+	cfg.Server.Dev = true
+	cfg.Database.Path = filepath.Join(t.TempDir(), "clavis.db")
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var firstLink string
+	for _, phase := range []string{"first start", "restart", "preset token"} {
+		t.Run(phase, func(t *testing.T) {
+			runCfg := *cfg
+			if phase == "preset token" {
+				runCfg.Server.Setup.Token = presetToken
+			}
+			var link string
+			var included bool
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			srv, err := server.New(&runCfg, st, logger, key, server.WithWebFS(testWebFS()), server.WithSetupNotice(func(u string, hasToken bool) {
+				link, included = u, hasToken
+				cancel()
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.Run(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if phase == "preset token" {
+				if included || link != "http://localhost:8080/setup" {
+					t.Fatal("the setup banner must link to the page without exposing a preset token")
+				}
+				return
+			}
+			if !included || !strings.HasPrefix(link, "http://localhost:8080/setup#token=") {
+				t.Fatal("the setup banner did not contain a prefilled setup link")
+			}
+			if phase == "restart" && link != firstLink {
+				t.Fatal("the setup link changed before an owner account was created")
+			}
+			firstLink = link
+		})
 	}
 }
 

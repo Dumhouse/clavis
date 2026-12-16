@@ -51,6 +51,28 @@ func TestMigrateCreatesSchema(t *testing.T) {
 	}
 }
 
+func TestOpenDatabasePathWithSpecialCharacters(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Clavis data #100%.db")
+	st, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(t.Context(), "CREATE TABLE path_test (id INTEGER)"); err != nil {
+		_ = st.Close()
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Fatalf("database at %s is empty after writing", path)
+	}
+}
+
 func TestOpenMissingDirectory(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "missing", "nested", "clavis.db")

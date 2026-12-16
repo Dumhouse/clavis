@@ -57,8 +57,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      # clavis run uses a Windows pseudo console (ConPTY) for consoles.
-      - run: go test -count=1 -run 'PTY|Mask' ./internal/cli
+      - run: go test -count=1 -run 'PTY|Mask|FriendlyNetworkError|SetupGuides|SetupTokenCommand|HelpExampleCommand' ./internal/cli
+      - run: go test -count=1 -run '^TestSetupNoticeAfterRestart$' ./internal/server
+      - run: go test -count=1 -run '^TestOpenDatabasePathWithSpecialCharacters$' ./internal/store
+      - run: go test -count=1 -run 'TestFileProvider|TestWindowsRootKey' ./internal/crypto
 
   postgres:
     name: Go tests (Postgres)

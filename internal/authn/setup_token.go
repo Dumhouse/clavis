@@ -6,15 +6,25 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 )
 
-// SetupToken mediates first-run setup. The token is written to a 0600 file and
-// printed once to the server log. Whoever can read either may claim the
-// instance, so setup closes permanently after the first owner exists.
+// SetupURL returns the owner setup page. The fragment lets the browser fill
+// the token field without sending the token in the URL to the server.
+func SetupURL(baseURL, token string) string {
+	setupURL := strings.TrimRight(baseURL, "/") + "/setup"
+	if token != "" {
+		setupURL += "#token=" + url.QueryEscape(token)
+	}
+	return setupURL
+}
+
+// SetupToken mediates first-run setup and stores the token in a 0600 file.
+// Anyone with the token may claim the instance until the first owner exists.
 type SetupToken struct {
 	path   string
 	preset string

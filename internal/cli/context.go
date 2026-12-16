@@ -26,7 +26,10 @@ type resolvedContext struct {
 	ServerFrom string
 }
 
-const defaultServer = "http://localhost:8080"
+const (
+	defaultServer       = "http://localhost:8080"
+	defaultServerSource = "the default"
+)
 
 func (o *Options) resolveContext(requireScope bool) (*resolvedContext, error) {
 	cfg, path, err := loadProjectConfig(".")
@@ -53,7 +56,7 @@ func (o *Options) resolveContext(requireScope bool) (*resolvedContext, error) {
 	case lastServer() != "":
 		r.ServerFrom = "your last login"
 	default:
-		r.ServerFrom = "the default"
+		r.ServerFrom = defaultServerSource
 	}
 
 	if token := os.Getenv("CLAVIS_TOKEN"); token != "" {

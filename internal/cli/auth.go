@@ -2,16 +2,22 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/dumhouse/clavis/pkg/problem"
 )
 
 type deviceCodeResponse struct {
@@ -34,6 +40,22 @@ type whoAmIResponse struct {
 		Name string `json:"name"`
 		Role string `json:"role"`
 	} `json:"orgs"`
+}
+
+type ownerSetupRequired struct {
+	url string
+}
+
+func (e *ownerSetupRequired) Error() string {
+	return fmt.Sprintf("This Clavis server needs an owner account.\nOpen %s in your browser and create the owner account. If you run the server and need the full link, run clavis setup-token --url from the server's working directory.\nIf someone else runs the server, ask them to finish first-time setup.", e.url)
+}
+
+type deviceLoginUnavailable struct {
+	server string
+}
+
+func (e *deviceLoginUnavailable) Error() string {
+	return fmt.Sprintf("Couldn't start Clavis sign-in at %s.\nOpen that address in your browser and check that it shows your team's Clavis sign-in page. If it doesn't, ask your administrator for the correct URL. If it does, ask them to check that CLI sign-in is available.", e.server)
 }
 
 func newLoginCommand(opts *Options) *cobra.Command {
@@ -72,9 +94,41 @@ func runLogin(cmd *cobra.Command, opts *Options, open bool) error {
 		return err
 	}
 
+	var setupStatus struct {
+		Required bool `json:"required"`
+	}
+	statusErr := c.Get(ctx, "/api/v1/setup/status", &setupStatus)
+	switch {
+	case statusErr == nil:
+		if setupStatus.Required {
+			return &ownerSetupRequired{url: strings.TrimRight(resolved.Server, "/") + "/setup"}
+		}
+	case friendlyNetworkError(statusErr) != "":
+		return statusErr
+	default:
+		// A missing endpoint or a non-JSON answer means this may not be Clavis;
+		// any other server problem should be shown, not hidden.
+		var sp *problem.Problem
+		if errors.As(statusErr, &sp) && sp.Status != http.StatusNotFound && sp.Status != http.StatusMethodNotAllowed {
+			return statusErr
+		}
+	}
+
 	var start deviceCodeResponse
 	if err := c.Post(ctx, "/api/v1/auth/device/code", map[string]any{}, &start); err != nil {
+		var p *problem.Problem
+		var syntax *json.SyntaxError
+		var wrongType *json.UnmarshalTypeError
+		// Only blame the address when the setup-status probe did not already
+		// prove this is a Clavis server.
+		if statusErr != nil && (errors.As(err, &syntax) || errors.As(err, &wrongType) || errors.Is(err, io.EOF) ||
+			(errors.As(err, &p) && (p.Status == http.StatusNotFound || p.Status == http.StatusMethodNotAllowed))) {
+			return &deviceLoginUnavailable{server: resolved.Server}
+		}
 		return err
+	}
+	if start.DeviceCode == "" || start.UserCode == "" || start.VerificationURI == "" {
+		return &deviceLoginUnavailable{server: resolved.Server}
 	}
 	out.Info("")
 	out.Info("  Open:  %s", start.VerificationURI)
