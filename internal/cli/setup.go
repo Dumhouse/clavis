@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -83,12 +84,14 @@ func setupAfterSignIn(cmd *cobra.Command, opts *Options, projectName string) err
 // offers to try another address.
 func ensureSignedIn(cmd *cobra.Command, opts *Options) error {
 	out := opts.output()
+	askedServer := false
 	for {
 		resolved, err := opts.resolveContext(false)
 		if err != nil {
 			return err
 		}
-		if resolved.ServerFrom == defaultServerSource {
+		if resolved.ServerFrom == defaultServerSource && !askedServer {
+			askedServer = true
 			opts.ServerURL, err = chooseSetupServer(out)
 			if err != nil {
 				return err
@@ -134,7 +137,10 @@ func ensureSignedIn(cmd *cobra.Command, opts *Options) error {
 		choice, err := promptChoice("What would you like to do?", []string{
 			retry, "Connect to a different Clavis server", "Exit setup",
 		}, 0)
-		if err != nil || choice == 2 {
+		if err != nil {
+			return promptFailure(err)
+		}
+		if choice == 2 {
 			return errSetupCanceled
 		}
 		if choice == 1 {
@@ -149,6 +155,15 @@ func ensureSignedIn(cmd *cobra.Command, opts *Options) error {
 	}
 }
 
+// promptFailure treats end of input as the user leaving setup and returns any
+// other read error as is.
+func promptFailure(err error) error {
+	if errors.Is(err, io.EOF) {
+		return errSetupCanceled
+	}
+	return err
+}
+
 func chooseSetupServer(out *Output) (string, error) {
 	out.Info("Joining a team? Ask the person who invited you or your administrator for your team's Clavis sign-in URL.")
 	out.Info("If you have an invitation, open it in your browser and use the address of the Clavis site it takes you to.")
@@ -157,7 +172,10 @@ func chooseSetupServer(out *Output) (string, error) {
 		choice, err := promptChoice("Where is your Clavis server?", []string{
 			"Connect to an existing Clavis server", "Use a server on this computer", "Exit setup",
 		}, 0)
-		if err != nil || choice == 2 {
+		if err != nil {
+			return "", promptFailure(err)
+		}
+		if choice == 2 {
 			return "", errSetupCanceled
 		}
 		if choice == 1 {
@@ -174,7 +192,7 @@ func promptSetupServerURL(out *Output) (string, error) {
 	for {
 		address, err := promptLine("Paste the address of your team's Clavis sign-in page (Enter to go back): ")
 		if err != nil {
-			return "", errSetupCanceled
+			return "", promptFailure(err)
 		}
 		if address == "" {
 			return "", nil

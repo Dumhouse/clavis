@@ -97,12 +97,21 @@ func runLogin(cmd *cobra.Command, opts *Options, open bool) error {
 	var setupStatus struct {
 		Required bool `json:"required"`
 	}
-	if err := c.Get(ctx, "/api/v1/setup/status", &setupStatus); err == nil {
+	statusErr := c.Get(ctx, "/api/v1/setup/status", &setupStatus)
+	switch {
+	case statusErr == nil:
 		if setupStatus.Required {
 			return &ownerSetupRequired{url: strings.TrimRight(resolved.Server, "/") + "/setup"}
 		}
-	} else if friendlyNetworkError(err) != "" {
-		return err
+	case friendlyNetworkError(statusErr) != "":
+		return statusErr
+	default:
+		// A missing endpoint or a non-JSON answer means this may not be Clavis;
+		// any other server problem should be shown, not hidden.
+		var sp *problem.Problem
+		if errors.As(statusErr, &sp) && sp.Status != http.StatusNotFound && sp.Status != http.StatusMethodNotAllowed {
+			return statusErr
+		}
 	}
 
 	var start deviceCodeResponse
@@ -110,8 +119,10 @@ func runLogin(cmd *cobra.Command, opts *Options, open bool) error {
 		var p *problem.Problem
 		var syntax *json.SyntaxError
 		var wrongType *json.UnmarshalTypeError
-		if errors.As(err, &syntax) || errors.As(err, &wrongType) || errors.Is(err, io.EOF) ||
-			(errors.As(err, &p) && (p.Status == http.StatusNotFound || p.Status == http.StatusMethodNotAllowed)) {
+		// Only blame the address when the setup-status probe did not already
+		// prove this is a Clavis server.
+		if statusErr != nil && (errors.As(err, &syntax) || errors.As(err, &wrongType) || errors.Is(err, io.EOF) ||
+			(errors.As(err, &p) && (p.Status == http.StatusNotFound || p.Status == http.StatusMethodNotAllowed))) {
 			return &deviceLoginUnavailable{server: resolved.Server}
 		}
 		return err

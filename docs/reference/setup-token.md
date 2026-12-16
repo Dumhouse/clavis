@@ -20,10 +20,17 @@ clavis setup-token [flags]
 </div>
 
 Print the one-time token that claims a fresh server. Run it where the
-server's data directory is, usually inside the container. The token
-stops working once the owner account exists.
+server's data directory is, usually inside the container. Use --url
+to print a browser setup link that fills in the token. The token stops
+working once the owner account exists.
 
 ## Examples
+
+<p class="cli-example-title">Print the browser setup link</p>
+
+```sh
+clavis setup-token --url
+```
 
 <p class="cli-example-title">Docker</p>
 
@@ -47,6 +54,7 @@ clavis setup-token --config /etc/clavis/clavis.yaml
 
 <dl class="cli-flags">
 <div class="cli-flag" id="flag-config"><dt><code>-c, --config string</code></dt><dd>path to clavis.yaml</dd></div>
+<div class="cli-flag" id="flag-url"><dt><code>--url</code></dt><dd>print the browser setup link with the token filled in</dd></div>
 </dl>
 
 ## Details

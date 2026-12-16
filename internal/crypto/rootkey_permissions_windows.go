@@ -13,13 +13,9 @@ func checkRootKeyPermissions(f *os.File) error {
 	if err != nil {
 		return fmt.Errorf("crypto: inspect Windows permissions for root key %q: %w", f.Name(), err)
 	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return fmt.Errorf("crypto: inspect owner of root key %q: %w", f.Name(), err)
-	}
 	acl, _, err := sd.DACL()
 	if err != nil || acl == nil {
-		return fmt.Errorf("crypto: root key %q needs a Windows access control list that restricts access to the server account, the file owner, SYSTEM and Administrators", f.Name())
+		return fmt.Errorf("crypto: root key %q needs a Windows access control list that restricts access to the server account, SYSTEM and Administrators", f.Name())
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -36,11 +32,11 @@ func checkRootKeyPermissions(f *os.File) error {
 		if ace.Header.AceType == windows.ACCESS_ALLOWED_ACE_TYPE {
 			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
 			if sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) ||
-				(owner != nil && sid.Equals(owner)) || sid.Equals(user.User.Sid) {
+				sid.Equals(user.User.Sid) {
 				continue
 			}
 		}
-		return fmt.Errorf("crypto: root key %q has an unsafe Windows access grant; use Properties → Security → Advanced to restrict access to the server account, the file owner, SYSTEM and Administrators", f.Name())
+		return fmt.Errorf("crypto: root key %q has an unsafe Windows access grant; use Properties → Security → Advanced to restrict access to the server account, SYSTEM and Administrators", f.Name())
 	}
 	return nil
 }

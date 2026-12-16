@@ -3950,8 +3950,12 @@
       "group": "server",
       "usage": "clavis setup-token [flags]",
       "summary": "Print the one-time first-run setup token",
-      "description": "Print the one-time token that claims a fresh server. Run it where the\nserver's data directory is, usually inside the container. The token\nstops working once the owner account exists.",
+      "description": "Print the one-time token that claims a fresh server. Run it where the\nserver's data directory is, usually inside the container. Use --url\nto print a browser setup link that fills in the token. The token stops\nworking once the owner account exists.",
       "examples": [
+        {
+          "title": "Print the browser setup link",
+          "run": "clavis setup-token --url"
+        },
         {
           "title": "Docker",
           "run": "docker exec clavis clavis setup-token"
@@ -3972,6 +3976,10 @@
           "shorthand": "c",
           "type": "string",
           "usage": "path to clavis.yaml"
+        },
+        {
+          "name": "url",
+          "usage": "print the browser setup link with the token filled in"
         }
       ],
       "subcommands": [],

@@ -84,6 +84,8 @@ func printError(err error, opts *Options, write func(format string, args ...any)
 		write("%s\n", msg)
 		if opts.Debug {
 			write("\nDetails: %s\n", strings.TrimSpace(err.Error()))
+		} else {
+			write("\nRun `clavis doctor` for a full check.\n")
 		}
 		return
 	}

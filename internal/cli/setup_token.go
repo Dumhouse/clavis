@@ -49,7 +49,12 @@ The token file is deleted once the owner account exists.`,
 				return fmt.Errorf("setup token file at %s is empty", path)
 			}
 			if showURL {
-				result = authn.SetupURL(cfg.Server.BaseURL, result)
+				linkToken := result
+				if cfg.Server.Setup.Token != "" {
+					// An operator-set token is a secret they already know; keep it out of the link.
+					linkToken = ""
+				}
+				result = authn.SetupURL(cfg.Server.BaseURL, linkToken)
 			}
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), result)
 			return err
