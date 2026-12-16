@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -244,7 +245,7 @@ func TestFileProviderGenerateAndLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("permissions = %o, want 600", info.Mode().Perm())
 	}
 
@@ -279,6 +280,9 @@ func TestProvidersHonorContext(t *testing.T) {
 }
 
 func TestFileProviderRejectsInsecurePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows root key permissions are tested using ACLs")
+	}
 	path := filepath.Join(t.TempDir(), "root.key")
 	if err := os.WriteFile(path, []byte(base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, KeySize))), 0o644); err != nil { //nolint:gosec // G306: deliberately loose permissions under test
 		t.Fatal(err)

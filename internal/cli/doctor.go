@@ -240,7 +240,7 @@ func runDoctor(ctx context.Context, opts *Options) []doctorCheck {
 	// Server.
 	server := resolved.Server
 	serverDetail := fmt.Sprintf("%s (from %s)", server, resolved.ServerFrom)
-	if resolved.ServerFrom == "the default" {
+	if resolved.ServerFrom == defaultServerSource {
 		add(doctorCheck{Section: "Server", Name: "Address", Status: doctorWarn, Detail: serverDetail,
 			Fix: "clavis login --server https://your-clavis-server"})
 	} else {
@@ -616,7 +616,7 @@ func unreachableFix(err error) string {
 			"System Settings → Privacy & Security → Local Network → turn on your terminal app, then quit it fully (Cmd+Q; iTerm keeps a background process, so end its sessions) and reopen it"
 	case errors.Is(err, syscall.EHOSTUNREACH):
 		return "No route to the server. Check that you are on the same network or VPN as the server"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case connectionRefused(err):
 		return "The machine answered but nothing is listening on that port. Check that the server runs; on the server: docker logs clavis"
 	}
 	return "Check the address and that the server runs; on the server: docker logs clavis"

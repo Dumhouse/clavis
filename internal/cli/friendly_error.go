@@ -22,8 +22,10 @@ func friendlyNetworkError(err error) string {
 		return ""
 	}
 	host := urlErr.URL
+	var hostname string
 	if u, parseErr := url.Parse(urlErr.URL); parseErr == nil && u.Host != "" {
 		host = u.Scheme + "://" + u.Host
+		hostname = u.Hostname()
 	}
 	head := fmt.Sprintf("Can't reach the Clavis server at %s.", host)
 
@@ -31,9 +33,14 @@ func friendlyNetworkError(err error) string {
 	var netErr net.Error
 	switch {
 	case errors.As(err, &dnsErr):
-		return head + "\nThe address could not be resolved. Check it for typos: clavis login --server <address>"
-	case errors.Is(err, syscall.ECONNREFUSED):
-		return head + "\nThe machine answered but nothing is listening on that port. Is the server running? (on the server: docker logs clavis)"
+		return head + "\nThe address could not be resolved. Check for typos and connect to your team's network or VPN if needed. If you're unsure of the address, ask your administrator for the Clavis sign-in URL."
+	case connectionRefused(err):
+		if strings.EqualFold(hostname, "localhost") || net.ParseIP(hostname).IsLoopback() {
+			return head + "\nTo start a local server, open another terminal and run:\n\n  clavis server\n\n" +
+				"Leave that terminal open. If it prints a setup link, open it and create the owner account.\n" +
+				"If you already have a Clavis server, connect using its URL with `--server <url>`."
+		}
+		return head + "\nThe machine answered but nothing is listening on that port. Open your team's Clavis sign-in page in a browser to confirm the URL, including the port. If the page is also down, contact your administrator."
 	case errors.Is(err, syscall.EHOSTUNREACH):
 		msg := head + "\nThere is no network route to it. Check that you are on the same network or VPN."
 		if runtime.GOOS == "darwin" {
@@ -45,6 +52,12 @@ func friendlyNetworkError(err error) string {
 		return head + "\nThe connection timed out. A firewall may be dropping it, or the server is down."
 	}
 	return ""
+}
+
+func connectionRefused(err error) bool {
+	const wsaeconnrefused = syscall.Errno(10061)
+	return errors.Is(err, syscall.ECONNREFUSED) ||
+		(runtime.GOOS == "windows" && errors.Is(err, wsaeconnrefused))
 }
 
 // friendlyAPIError rewrites the server's "Unauthorized" answer into what the
@@ -65,11 +78,13 @@ func friendlyAPIError(err error, opts *Options) string {
 	return fmt.Sprintf("Your sign-in to %s has expired or was revoked.\nSign in again with: clavis login", server)
 }
 
-// printError writes err to stderr, in plain words for network and sign-in
-// failures, with the technical detail on a second line.
+// printError explains network and sign-in failures and preserves their details in debug mode.
 func printError(err error, opts *Options, write func(format string, args ...any)) {
 	if msg := friendlyNetworkError(err); msg != "" {
-		write("Error: %s\n\nDetails: %s\nRun `clavis doctor` for a full check.\n", msg, strings.TrimSpace(err.Error()))
+		write("%s\n", msg)
+		if opts.Debug {
+			write("\nDetails: %s\n", strings.TrimSpace(err.Error()))
+		}
 		return
 	}
 	if msg := friendlyAPIError(err, opts); msg != "" {

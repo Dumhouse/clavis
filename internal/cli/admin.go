@@ -143,7 +143,7 @@ func newRotateRootKeyCommand(opts *Options) *cobra.Command {
 					return err
 				}
 				defer key.Zero()
-				out.Success("Created root key at %s with 0600 permissions.", path)
+				out.Success("Created a private root key at %s.", path)
 				return nil
 			}
 			if _, err := os.Stat(path); err != nil {

@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net/url"
 	"path/filepath"
-	"strings"
+
+	"github.com/dumhouse/clavis/internal/store"
 )
 
 // Use a separate SQLite lock file so the guard stays held across an atomic
@@ -16,12 +16,8 @@ func lockInstanceSQLite(ctx context.Context, path string, exclusive bool) (func(
 	if err != nil {
 		return nil, err
 	}
-	urlPath := filepath.ToSlash(absolute)
-	if !strings.HasPrefix(urlPath, "/") {
-		urlPath = "/" + urlPath
-	}
-	uri := (&url.URL{Scheme: "file", Path: urlPath + ".clavis-lock"}).String()
-	db, err := sql.Open("sqlite", uri)
+	uri := store.SQLiteFileURL(absolute + ".clavis-lock")
+	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, err
 	}

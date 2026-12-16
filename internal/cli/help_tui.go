@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
+
 	"sort"
 	"strconv"
 	"strings"
@@ -771,24 +771,17 @@ func copyToClipboard(text string) error {
 // shellRun runs a line from the help screen with the terminal attached. A
 // leading "clavis" means this very binary, so it works before installing.
 var shellRun = func(line string) error {
-	if exe, err := os.Executable(); err == nil && (line == "clavis" || strings.HasPrefix(line, "clavis ")) {
-		line = quoteExe(exe) + strings.TrimPrefix(line, "clavis")
-	}
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/C", line) //nolint:gosec // G204: the user typed or confirmed this line
-	} else {
-		cmd = exec.Command("sh", "-c", line) //nolint:gosec // G204: the user typed or confirmed this line
-	}
+	exe, _ := os.Executable()
+	cmd := helpExampleCommand(line, exe)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
 }
 
-func quoteExe(s string) string {
-	if runtime.GOOS == "windows" {
-		return `"` + s + `"`
+func helpExampleCommand(line, exe string) *exec.Cmd {
+	if exe != "" && (line == "clavis" || strings.HasPrefix(line, "clavis ")) {
+		return helpShellCommand(strings.TrimPrefix(line, "clavis"), exe)
 	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	return helpShellCommand(line, "")
 }
 
 // parseInput turns one raw terminal read into events: typed text, special

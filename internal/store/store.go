@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/pressly/goose/v3"
@@ -47,7 +48,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("store: create database file: %w", err)
 	}
 	_ = f.Close()
-	u := url.URL{Scheme: "file", Path: abs}
+	u := SQLiteFileURL(abs)
 	q := u.Query()
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Add("_pragma", "busy_timeout(5000)")
@@ -75,6 +76,15 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("store: ping database: %w", err)
 	}
 	return &Store{db: db, dialect: "sqlite"}, nil
+}
+
+// SQLiteFileURL builds a SQLite file URI from an absolute filesystem path.
+func SQLiteFileURL(abs string) url.URL {
+	path := filepath.ToSlash(abs)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return url.URL{Scheme: "file", Path: path}
 }
 
 // OpenPostgres opens a Postgres database. Queries use SQLite-style ?

@@ -1429,9 +1429,12 @@ commands:
   setup-token:
     description: |-
       Print the one-time token that claims a fresh server. Run it where the
-      server's data directory is, usually inside the container. The token
-      stops working once the owner account exists.
+      server's data directory is, usually inside the container. Use --url
+      to print a browser setup link that fills in the token. The token stops
+      working once the owner account exists.
     examples:
+      - title: "Print the browser setup link"
+        run: "clavis setup-token --url"
       - title: "Docker"
         run: "docker exec clavis clavis setup-token"
       - title: "Docker on another machine"

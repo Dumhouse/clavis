@@ -109,7 +109,23 @@ func runServer(cmd *cobra.Command, opts *Options, configPath, role string) error
 			"provider", provider.Name(), "path", cfg.Keys.RootKeyFile)
 	}
 
-	srv, err := server.New(cfg, st, logger, rootKey)
+	var serverOptions []server.Option
+	if !opts.JSON && interactiveTerminal() {
+		serverOptions = append(serverOptions, server.WithSetupNotice(func(setupURL string, tokenIncluded bool) {
+			out := cmd.OutOrStdout()
+			const divider = "============================================================"
+			_, _ = fmt.Fprintf(out, "\n%s\n  CLAVIS FIRST-TIME SETUP\n%s\n\n", divider, divider)
+			if tokenIncluded {
+				_, _ = fmt.Fprintln(out, "Open this private link to create the owner account.")
+			} else {
+				_, _ = fmt.Fprintln(out, "Open this link and enter the setup token configured for this server.")
+			}
+			_, _ = fmt.Fprintf(out, "\n%s\n\n", setupURL)
+			_, _ = fmt.Fprintln(out, "To recover the link, run this from the server's directory with the same configuration:")
+			_, _ = fmt.Fprintf(out, "  clavis setup-token --url\n\n%s\n\n", divider)
+		}))
+	}
+	srv, err := server.New(cfg, st, logger, rootKey, serverOptions...)
 	if err != nil {
 		return err
 	}

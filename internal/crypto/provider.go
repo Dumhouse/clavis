@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +19,7 @@ type Provider interface {
 	Close() error
 }
 
-// FileProvider reads a root key from a file, generating one with 0600
-// permissions on first use.
+// FileProvider reads a private root key file, generating it on first use.
 type FileProvider struct {
 	path     string
 	generate bool
@@ -38,12 +38,9 @@ func (p *FileProvider) Load(ctx context.Context) (Key, error) {
 	if err := ctx.Err(); err != nil {
 		return Key{}, err
 	}
-	b, err := os.ReadFile(p.path)
-	if err == nil {
-		return p.checkAndDecode(b)
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return Key{}, fmt.Errorf("crypto: read root key %s: %w", p.path, err)
+	key, err := p.readKey()
+	if err == nil || !errors.Is(err, os.ErrNotExist) {
+		return key, err
 	}
 	if !p.generate {
 		return Key{}, fmt.Errorf("crypto: root key %s does not exist; generate one with `clavis admin rotate-root-key --init`", p.path)
@@ -51,13 +48,18 @@ func (p *FileProvider) Load(ctx context.Context) (Key, error) {
 	return p.generateKey()
 }
 
-func (p *FileProvider) checkAndDecode(b []byte) (Key, error) {
-	info, err := os.Stat(p.path)
+func (p *FileProvider) readKey() (Key, error) {
+	f, err := os.Open(p.path)
 	if err != nil {
-		return Key{}, fmt.Errorf("crypto: stat root key: %w", err)
+		return Key{}, fmt.Errorf("crypto: open root key %s: %w", p.path, err)
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return Key{}, fmt.Errorf("crypto: root key %s has insecure permissions %o (want 0600); run: chmod 600 %s", p.path, info.Mode().Perm(), p.path)
+	defer func() { _ = f.Close() }()
+	if err := checkRootKeyPermissions(f); err != nil {
+		return Key{}, err
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return Key{}, fmt.Errorf("crypto: read root key %s: %w", p.path, err)
 	}
 	return decodeKey(strings.TrimSpace(string(b)))
 }
@@ -76,19 +78,16 @@ func (p *FileProvider) generateKey() (Key, error) {
 	if err != nil {
 		// Another process won the race; read its key instead.
 		if errors.Is(err, os.ErrExist) {
-			b, readErr := os.ReadFile(p.path)
-			if readErr != nil {
-				return Key{}, fmt.Errorf("crypto: read root key: %w", readErr)
-			}
-			return p.checkAndDecode(b)
+			return p.readKey()
 		}
 		return Key{}, fmt.Errorf("crypto: create root key: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 
-	// Enforce 0600 even if the process umask would have widened it.
-	if err := f.Chmod(0o600); err != nil {
-		return Key{}, fmt.Errorf("crypto: chmod root key: %w", err)
+	if err := protectRootKey(f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(p.path)
+		return Key{}, fmt.Errorf("crypto: protect root key %s: %w", p.path, err)
 	}
 	if _, err := f.WriteString(encoded); err != nil {
 		return Key{}, fmt.Errorf("crypto: write root key: %w", err)
@@ -102,7 +101,7 @@ func (p *FileProvider) generateKey() (Key, error) {
 	return key, nil
 }
 
-// Save writes a new root key atomically with 0600 permissions. Use only while
+// Save writes a new private root key atomically. Use only while
 // the server is stopped.
 func (p *FileProvider) Save(ctx context.Context, key Key) error {
 	if err := ctx.Err(); err != nil {
@@ -117,9 +116,9 @@ func (p *FileProvider) Save(ctx context.Context, key Key) error {
 	}
 	tempName := temp.Name()
 	defer func() { _ = os.Remove(tempName) }()
-	if err := temp.Chmod(0o600); err != nil {
+	if err := protectRootKey(temp); err != nil {
 		_ = temp.Close()
-		return fmt.Errorf("crypto: chmod temporary root key: %w", err)
+		return fmt.Errorf("crypto: protect temporary root key: %w", err)
 	}
 	encoded := base64.RawURLEncoding.EncodeToString(key[:]) + "\n"
 	if _, err := temp.WriteString(encoded); err != nil {

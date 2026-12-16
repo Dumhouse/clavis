@@ -69,11 +69,17 @@ type Server struct {
 
 	portableBackupBusy chan struct{}
 
-	setupNotice []any // first-run setup log fields, logged once the listener is bound
+	showSetup   func(url string, tokenIncluded bool)
+	setupNotice func() // shown once the listener is bound
 }
 
 // Option customizes the server.
 type Option func(*Server)
+
+// WithSetupNotice displays the setup URL on an interactive console.
+func WithSetupNotice(show func(url string, tokenIncluded bool)) Option {
+	return func(s *Server) { s.showSetup = show }
+}
 
 // WithMailer injects a transactional email sender (tests and embedders).
 func WithMailer(mailer email.Sender) Option {
@@ -293,19 +299,32 @@ func (s *Server) initSetupToken(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	generated := s.cfg.Server.Setup.Token == ""
+	if s.showSetup != nil {
+		linkToken := ""
+		if generated {
+			linkToken = token
+		}
+		setupURL := authn.SetupURL(s.cfg.Server.BaseURL, linkToken)
+		s.setupNotice = func() { s.showSetup(setupURL, generated) }
+		return nil
+	}
+
+	// Preserve first-start discovery in service logs without logging tokens
+	// again on restart or logging a token supplied by an operator.
+	setupURL := authn.SetupURL(s.cfg.Server.BaseURL, "")
+	if created && generated {
+		setupURL = authn.SetupURL(s.cfg.Server.BaseURL, token)
+	}
 	attrs := []any{
-		"setup_url", s.cfg.Server.BaseURL + "/setup",
+		"setup_url", setupURL,
 		"token_file", s.auth.SetupTokenPath(),
 		"get_token", "docker exec clavis clavis setup-token",
 	}
-	// A preset token came from the operator's own config, so it is not logged.
-	if created && s.cfg.Server.Setup.Token == "" {
-		// The fragment never reaches the server or proxy logs; the setup page
-		// reads it and fills the token field.
-		attrs[1] = s.cfg.Server.BaseURL + "/setup#token=" + token
+	if created && generated {
 		attrs = append(attrs, "setup_token", token)
 	}
-	s.setupNotice = attrs
+	s.setupNotice = func() { s.logger.Warn("first-run setup is required", attrs...) }
 	return nil
 }
 
@@ -812,9 +831,6 @@ func (s *Server) Run(ctx context.Context) error {
 			return fmt.Errorf("server: listen https: %w", err)
 		}
 	}
-	if s.setupNotice != nil {
-		s.logger.Warn("first-run setup is required", s.setupNotice...)
-	}
 	if s.store.IsPostgres() {
 		go s.listenEvents(ctx)
 	}
@@ -852,6 +868,9 @@ func (s *Server) Run(ctx context.Context) error {
 		s.logger.Info("server listening", "addr", s.cfg.Server.TLS.Addr, "http_redirect_addr", s.cfg.Server.Addr, "base_url", s.cfg.Server.BaseURL, "version", version.Version)
 		go serve(s.http, tls.NewListener(tlsLn, tlsSet.config), errCh)
 		go serve(plain, ln, errCh)
+	}
+	if s.setupNotice != nil {
+		s.setupNotice()
 	}
 
 	select {
