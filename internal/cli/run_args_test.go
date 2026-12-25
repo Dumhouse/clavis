@@ -88,6 +88,12 @@ func TestDetectRunCommand(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
+		{map[string]string{"deno.json": `{"tasks":{"dev":"deno run --watch main.ts"}}`}, "deno task dev"},
+		{map[string]string{"deno.jsonc": "{\n // Dev entry point; the URL's // is not a comment.\n \"tasks\": {\n \"dev\": \"deno run --watch https://deno.land/x/foo/mod.ts\",\n },\n}"}, "deno task dev"},
+		{map[string]string{"deno.json": `{"tasks":{"dev":{"command":"deno run main.ts","description":"serve"}}}`, "package.json": `{"scripts":{"dev":"vite"}}`}, "deno task dev"},
+		{map[string]string{"deno.json": `{"tasks":{"start":"deno run main.ts"}}`, "go.mod": ""}, "go run ."},
+		{map[string]string{"deno.json": `{not json`, "go.mod": ""}, "go run ."},
+		{map[string]string{"manage.py": "", "uv.lock": ""}, "uv run python manage.py runserver"},
 		{map[string]string{"package.json": `{"scripts":{"dev":"vite"}}`}, "npm run dev"},
 		{map[string]string{"package.json": `{"scripts":{"dev":"next dev"}}`, "pnpm-lock.yaml": ""}, "pnpm run dev"},
 		{map[string]string{"package.json": `{"scripts":{"start":"node ."}}`}, "npm start"},
