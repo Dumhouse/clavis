@@ -80,7 +80,7 @@ jobs:
             echo "::warning::Could not open the winget pull request. The manifest branch clavis-${version} is on ${owner}/winget-pkgs; open the pull request by hand or use a classic token with public_repo as WINGET_TOKEN."
           fi
       - name: Update the Docker Hub description
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        uses: peter-evans/dockerhub-description@19aa72802ae6730a0c3106ae5a7927a91d2177d4 # v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
